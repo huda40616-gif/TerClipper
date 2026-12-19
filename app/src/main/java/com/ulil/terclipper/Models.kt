@@ -370,13 +370,55 @@ fun formatTime(seconds: Double): String {
 fun formatDuration(seconds: Double): String =
   if (seconds > 0) "${seconds.roundToInt()} detik" else "durasi tidak diketahui"
 
+/**
+ * Penyedia AI bersama seperti yang diselesaikan ter_ai.py di Termux.
+ *
+ * Datangnya dari payload Cek Kesiapan, bukan dari salinan nama model di
+ * Kotlin dan bukan dari pilihan lokal. Null berarti belum pernah terbaca
+ * (Cek Kesiapan belum jalan sejak v1.3.0), dan layar bilang begitu, bukan
+ * menebak bawaannya. Tidak ada key di sini; yang ikut cuma ada/tidaknya.
+ */
+data class AiShared(
+  val provider: String,
+  val providerName: String,
+  val model: String,
+  val source: String, // "konfigurasi" atau "bawaan"
+  val configExists: Boolean,
+  val moduleVersion: String,
+  val keyPresent: Boolean?,
+) {
+  companion object {
+    @Suppress("UNCHECKED_CAST")
+    fun parse(selftestJson: String): AiShared? {
+      val root = Json.parseObject(selftestJson)
+      val ai = root["ai"] as? Map<String, Any?> ?: return null
+      val provider = ai.str("provider").trim()
+      val model = ai.str("model").trim()
+      if (provider.isBlank() || model.isBlank()) return null
+      val keys = root["key_present"] as? Map<String, Any?>
+      return AiShared(
+        provider = provider,
+        providerName = ai.str("provider_name").trim().ifBlank { provider },
+        model = model,
+        source = ai.str("source").trim(),
+        configExists = ai.bool("config_exists"),
+        moduleVersion = ai.str("module_version").trim(),
+        keyPresent = keys?.takeIf { it.containsKey(provider) }?.bool(provider),
+      )
+    }
+  }
+}
+
 /** Pilihan pengguna yang disimpan antar-sesi. */
 data class ClipSettings(
   val preset: String = "tiktok",
   val frame: String = "blur", // blur | crop
   val xAspect: String = "16:9",
-  val provider: String = "gemini", // gemini | openrouter
-  val model: String = "",
+  // Penyedia dan model AI sengaja TIDAK ada di sini sejak v1.3.0.
+  // Konfigurasi bersama yang ditulis sakelar TerIntegrasi adalah sumber
+  // kebenarannya, dan pilihan lokal kedua di aplikasi ini persis kerusakan
+  // yang kontrak keluarga tutup. Layar hanya menampilkan yang diselesaikan
+  // ter_ai.py saat Cek Kesiapan.
   val maxCandidates: Int = 8,
   val watermark: String = "",
   val credit: String = "",
@@ -456,14 +498,23 @@ data class JobHistory(val outcomes: Map<String, Boolean> = emptyMap()) {
      * True = selesai, false = gagal, null = bukan kabar akhir (masih jalan,
      * atau state yang tidak dikenal), jadi tidak dicatat sama sekali.
      */
-    fun outcomeOf(e: JobEvent): Boolean? = when (e.state) {
-      "discovered", "candidates", "selftest" -> true
-      "done" -> {
-        val d = Payloads.done(e.payloadJson)
-        !(d.clips.isEmpty() && d.failures.isNotEmpty())
+    fun outcomeOf(e: JobEvent): Boolean? {
+      // Analisis dan render yang ikut persen; pencarian dan cek kesiapan
+      // tidak, persis tabel job_kind kontrak keluarga. job_kind aditif di
+      // payload sejak v1.3.0 yang membedakan error cek kesiapan dari error
+      // analisis. Kabar lama tanpa job_kind tetap dinilai dari state-nya,
+      // dan catatan lama yang sudah telanjur tersimpan tidak dikarang ulang.
+      val kind = Json.parseObject(e.payloadJson).str("job_kind").trim()
+      if (kind in setOf("discover", "selftest")) return null
+      return when (e.state) {
+        "candidates" -> true
+        "done" -> {
+          val d = Payloads.done(e.payloadJson)
+          !(d.clips.isEmpty() && d.failures.isNotEmpty())
+        }
+        "error", "failed" -> false
+        else -> null // discovered, selftest, running, yang tidak dikenal
       }
-      "error", "failed" -> false
-      else -> null
     }
   }
 }
@@ -490,8 +541,7 @@ object TcCommands {
     }
     addAll(listOf("--preset", s.preset))
     addAll(listOf("--profile", Profiles.byId(s.profile).id))
-    addAll(listOf("--provider", if (s.provider == "openrouter") "openrouter" else "gemini"))
-    addAll(listOf("--model", s.model.trim()))
+    // Tanpa --provider/--model: skrip membaca konfigurasi bersama sendiri.
     addAll(listOf("--max-candidates", s.maxCandidates.coerceIn(1, 20).toString()))
     if (s.preset == "x" && s.xAspect in Presets.X_ASPECTS) addAll(listOf("--x-aspect", s.xAspect))
   }

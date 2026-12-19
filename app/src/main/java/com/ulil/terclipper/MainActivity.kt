@@ -613,16 +613,20 @@ class MainActivity : Activity() {
           if (history.percent == null) {
             addView(text("Belum ada pekerjaan yang berakhir dan tercatat.", 16f, TEXT, bold = true))
             addView(text(
-              "Cek kesiapan pertamamu akan jadi catatan pertamanya. Riwayat ini mulai " +
-                "dicatat di v1.2.0, jadi pekerjaan sebelum itu tidak dikarang mundur.",
+              "Analisis atau render pertamamu akan jadi catatan pertamanya; cek " +
+                "kesiapan dan pencarian hasil tidak ikut persen ini, sama seperti " +
+                "di TerIntegrasi. Riwayat ini mulai dicatat di v1.2.0, jadi " +
+                "pekerjaan sebelum itu tidak dikarang mundur.",
               16f, MUTED,
             ).top(6))
           } else {
             addView(text(history.fraction, 20f, TEXT, bold = true))
             addView(text("${history.done} selesai · ${history.failed} gagal", 16f, MUTED).top(6))
             addView(text(
-              "Pekerjaan Termux yang berakhir dan tercatat sejak v1.2.0 — cek kesiapan, " +
-                "pencarian, analisis, dan render. Satu job dihitung sekali dengan keadaan " +
+              "Analisis dan render yang berakhir dan tercatat sejak v1.2.0. Cek " +
+                "kesiapan dan pencarian hasil tidak ikut sejak v1.3.0, sama seperti " +
+                "kontrak TerIntegrasi; catatan lama yang sudah tersimpan tidak " +
+                "dihitung ulang. Satu job dihitung sekali dengan keadaan " +
                 "terakhirnya; yang masih berjalan tidak masuk hitungan.",
               16f, MUTED,
             ).top(6))
@@ -946,21 +950,67 @@ class MainActivity : Activity() {
 
     right.addView(section("AI yang mengusulkan momen"))
     right.addView(card().apply {
-      addView(segmented(listOf(
-        Triple("gemini", "Gemini", s.provider == "gemini"),
-        Triple("openrouter", "OpenRouter", s.provider == "openrouter"),
-      )) { id ->
-        store.settings = store.settings.copy(provider = id); rebuildAll(keepScroll = true)
-      })
+      // Bukan pemilih lagi. Sakelar di TerIntegrasi menulis konfigurasi
+      // bersama, ter_ai.py menyelesaikannya, dan layar ini cuma menampilkan
+      // hasilnya dari Cek Kesiapan terakhir. Pilihan lokal kedua di sini
+      // hanya akan diam-diam mengalahkan sakelar itu.
+      val ai = AiShared.parse(store.selftestJson)
+      if (ai == null) {
+        addView(text("Penyedia bersama belum terbaca", 18f, TEXT, bold = true))
+        addView(text(
+          "Jalankan Cek Kesiapan di Beranda sesudah menyebarkan skrip. Hasilnya " +
+            "menyebut penyedia dan model yang benar-benar akan dipakai, jadi " +
+            "layar ini tidak perlu menebak bawaannya.",
+          16f, MUTED,
+        ).top(4))
+      } else {
+        addView(text("${ai.providerName} · ${ai.model}", 18f, TEXT, bold = true))
+        addView(text(
+          when {
+            ai.source == "konfigurasi" ->
+              "Ini pilihan sakelar penyedia AI di TerIntegrasi, dan pekerjaan " +
+                "berikutnya memakainya apa adanya."
+            ai.configExists ->
+              "Konfigurasi bersama ada, tetapi belum menyebut penyedia utama " +
+                "yang dikenal, jadi modul bersama memakai bawaannya."
+            else ->
+              "Sakelar TerIntegrasi belum pernah menulis konfigurasi bersama, " +
+                "jadi modul bersama memakai bawaannya — sama seperti sebelum " +
+                "sakelar itu ada."
+          },
+          16f, MUTED,
+        ).top(4))
+        addView(text(
+          when (ai.keyPresent) {
+            true -> "Key ${ai.providerName} ada di Termux."
+            false -> "Key ${ai.providerName} belum ada di Termux, jadi usulan " +
+              "momen belum bisa jalan. Simpan key itu di Termux, atau pindah " +
+              "penyedia lewat sakelar TerIntegrasi."
+            null -> "Ada tidaknya key belum ikut terbaca; Cek Kesiapan lagi."
+          } + if (ai.moduleVersion.isNotBlank()) " Modul bersama ter_ai.py ${ai.moduleVersion}." else "",
+          16f, if (ai.keyPresent == false) AMBER else MUTED,
+        ).top(8))
+        if (store.selftestAt > 0) addView(text(
+          "Terbaca saat Cek Kesiapan ${clockFull(store.selftestAt)}. Kalau " +
+            "sakelarnya baru kamu pindahkan, cek kesiapan lagi supaya tulisan " +
+            "ini ikut berubah; pekerjaannya sendiri selalu membaca sakelar " +
+            "yang paling baru.",
+          16f, MUTED,
+        ).top(8))
+      }
       addView(text(
-        if (s.provider == "openrouter") {
-          "OpenRouter: pilihan sadar kalau Gemini sedang tidak tersedia atau kuotanya habis."
-        } else "Gemini (bawaan): pilihan utama keluarga Ter.",
+        "Mau ganti penyedia atau model? Tempatnya satu: sakelar penyedia AI di " +
+          "TerIntegrasi. TerClipper tidak menyimpan pilihan sendiri, dan kalau " +
+          "penyedia aktif kena limit, pekerjaan berhenti dengan pilihanmu — " +
+          "tunggu, atau pindah lewat sakelar itu. Tidak ada pindah diam-diam " +
+          "dan tidak ada rotasi key.",
         16f, MUTED,
       ).top(12))
-      addView(field("Model (opsional)", s.model, "Kosong = model bawaan skrip") {
-        store.settings = store.settings.copy(model = it)
-      })
+      addView(smallButton("Buka TerIntegrasi") {
+        if (!TermuxRunner.openTerIntegrasi(this@MainActivity)) {
+          toast("TerIntegrasi belum terlihat terpasang. Sakelar penyedia AI ada di aplikasi itu.")
+        }
+      }.top(8))
       addView(text("Jumlah usulan paling banyak", 16f, TEXT, bold = true).top(16))
       addView(segmented(listOf("5", "8", "12").map {
         Triple(it, it, it == s.maxCandidates.toString())

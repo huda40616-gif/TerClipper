@@ -12,18 +12,19 @@ juga yang menekan tombol unggah di aplikasi resmi nanti. TerClipper tidak
 mengunggah apa pun ke mana pun.
 
 Aplikasi Android-nya cuma antarmuka. Pekerjaan beratnya jalan di Termux lewat
-satu skrip Python, `tc_main.py`, yang memakai ffmpeg. Karena itu API key tetap
+skrip Python `tc_main.py` yang memakai ffmpeg, ditemani `ter_ai.py`,
+modul bersama keluarga Ter untuk penyedia AI dan kabar ke TerIntegrasi. Karena itu API key tetap
 tinggal di satu tempat, yaitu Termux, persis seperti TermuxTube. Aplikasi ini
 tidak punya izin internet, tidak pernah meminta API key, dan tidak menyimpan
 key apa pun.
 
-- Paket `com.ulil.terclipper`, versi 1.2.0 (versionCode 3), Android 7.0 ke atas (minSdk 24)
+- Paket `com.ulil.terclipper`, versi 1.3.0 (versionCode 4), Android 7.0 ke atas (minSdk 24)
 - Ikon dan rupanya sistem desain bersama keluarga Ter; pembeda TerClipper cuma gunting kecil di sudut ikonnya
 - Aplikasi terpisah dari TermuxTube supaya tiap aplikasi punya peran sendiri dan update-nya mudah
 
 ## Cara pasang
 
-1. Pasang `TerClipper-v1.2.0-debug.apk`. Tanda tangannya sama dengan v1.1.0, jadi ia menimpa yang sudah terpasang tanpa uninstall. Kalau Android bertanya soal memasang
+1. Pasang `TerClipper-v1.3.0-debug.apk`. Tanda tangannya sama dengan versi sebelumnya, jadi ia menimpa yang sudah terpasang tanpa uninstall, dan klip yang sudah jadi tidak dirender ulang hanya karena nomor versinya naik. Kalau Android bertanya soal memasang
    aplikasi dari luar Play Store, izinkan untuk berkas ini saja.
 2. Buka TerClipper. Di Beranda ada bagian kesiapan Termux. Tekan **Minta Izin
    RUN_COMMAND** kalau izinnya belum aktif.
@@ -32,10 +33,14 @@ key apa pun.
 4. Tekan **Sebarkan Skrip ke Termux**. Terminal Termux akan terbuka dan
    hasilnya bisa kamu baca sendiri. Skrip lama dicadangkan dulu, dan kalau
    versi di tablet lebih baru daripada paket aplikasi, penyebaran dibatalkan
-   sebelum satu berkas pun diubah.
+   sebelum satu berkas pun diubah. Modul bersama `ter_ai.py` ikut disebarkan
+   ke `~/.ter-family/` dengan cadangan yang sama, kecuali tablet sudah punya
+   modul yang lebih baru dari aplikasi Ter lain; yang lebih baru itu dilewati
+   dengan pesan, tidak ditimpa.
 5. Tekan **Cek Kesiapan (selftest)**. Ini langkah wajib pertama, jangan
    diloncati. Skrip memeriksa python, ffmpeg, ffprobe, libass, font, dan ada
-   atau tidaknya API key. Nilai key-nya tidak pernah ditampilkan, cuma
+   atau tidaknya API key, lalu menyebut penyedia dan model AI bersama yang
+   benar-benar akan dipakai. Nilai key-nya tidak pernah ditampilkan, cuma
    ada/tidaknya.
 
 Kalau Cek Kesiapan bilang ffmpeg belum ada, pasang di Termux dengan
@@ -46,7 +51,7 @@ Kalau Cek Kesiapan bilang ffmpeg belum ada, pasang di Termux dengan
 Jangan langsung membuat delapan klip dari film dua jam. Urutan ini membuktikan
 tiap bagian satu-satu, dan kalau ada yang gagal, kamu tahu persis di mana.
 
-1. **Cek Kesiapan dulu**, sampai hasilnya bilang siap dan key Gemini ada.
+1. **Cek Kesiapan dulu**, sampai hasilnya bilang siap dan key penyedia AI bersama yang aktif ada.
 2. **Satu klip Reels pendek.** Tekan **Cari Hasil TermuxTube**, pilih satu film
    yang sudah ada hasilnya, biarkan profilnya Film, presetnya Instagram Reels,
    bingkainya latar buram. Minta usulan momen, baca usulannya, centang **satu**
@@ -72,8 +77,9 @@ bukan pekerjaan sepuluh detik, dan itu normal.
 
 - **Cari Hasil TermuxTube.** Skrip menyisir tempat hasil TermuxTube benar-benar
   berada, lalu menampilkan daftarnya untuk dipilih.
-- **Usulan momen dari AI.** Gemini jadi bawaan, OpenRouter jadi pilihan sadar
-  kalau Gemini sedang tidak tersedia. Tiap kandidat datang dengan hook, alasan
+- **Usulan momen dari AI.** Penyedia dan modelnya datang dari sakelar bersama
+  di TerIntegrasi, lewat modul `ter_ai.py`; tanpa sakelar itu, bawaannya
+  Gemini seperti dulu. TerClipper tidak punya pemilih sendiri lagi. Tiap kandidat datang dengan hook, alasan
   kenapa dipilih, cuplikan awal–akhir dialognya, judul singkat, kata kunci,
   hashtag, dan pertanyaan penutup. Tidak ada yang tercentang otomatis.
 - **Tiga profil konten.** Film, Podcast, dan Dokumentasi / kajian. Profil
@@ -136,6 +142,66 @@ bukan pekerjaan sepuluh detik, dan itu normal.
   Buka untuk `video/*`. Kalau aplikasi lain hanya memberi URI `content://`
   tanpa path sungguhan, TerClipper bilang terus terang dan mengarahkanmu ke
   isian path manual, bukan tombol palsu.
+
+## Apa yang berubah di v1.3.0
+
+TerClipper tersambung ke fondasi keluarga Ter. Dua celah yang ditutupnya nyata:
+TerIntegrasi dulu hanya tahu pekerjaan TerClipper dari memindai berkas, jadi
+kegagalan yang tidak meninggalkan berkas hilang tanpa suara, dan sakelar
+penyedia AI di TerIntegrasi belum dibaca aplikasi ini sama sekali. Perilaku
+klipnya sendiri tidak berubah — preset, profil, caption, jeda mati, metadata,
+dan kontrak broadcast serta intent artinya sama persis.
+
+- **Kabar langsung ke TerIntegrasi.** `tc_main.py` sekarang mengirim kabar
+  kedua yang kecil, `FAMILY_EVENT`, langsung ke paket TerIntegrasi lewat
+  modul bersama. Broadcast `JOB_STATUS` lama ke TerClipper sendiri tidak
+  berubah nama atau artinya. Kata TerClipper diterjemahkan di sisi pengirim:
+  usulan selesai jadi `done`/`analysis`, render selesai `done`/`render`
+  dengan folder klip dan klipnya, error jadi `failed` dengan jenis pekerjaan
+  yang sedang jalan, dan cek kesiapan jadi `info`. Pencarian hasil tidak
+  dikirim, karena itu daftar untuk layar sendiri. Analisis dan render ikut
+  persen keberhasilan; cek kesiapan dan pencarian tidak, di TerIntegrasi
+  maupun di cincin Beranda aplikasi ini. Render yang selesai tanpa satu klip
+  pun dikabarkan gagal, sama seperti cincin lokal sudah menghitungnya.
+  Persen hanya ikut bila nyata — kemajuan ffmpeg iya, menunggu AI tidak — dan
+  kabar yang gagal terkirim tidak pernah menggagalkan pekerjaannya.
+- **Satu sakelar penyedia AI, di TerIntegrasi.** Usulan momen memakai
+  `ter_ai.py` untuk penyedia, model, key, dan kebijakan limit, dengan angka
+  TerClipper sendiri: suhu 0,4, dua kali menunggu limit, dua kali mengulang
+  gangguan server, dan menyerah bila server meminta menunggu lebih dari lima
+  menit. Pemilih Gemini/OpenRouter dan isian model di Pengaturan berhenti
+  memilih. Layar itu sekarang menampilkan penyedia dan model yang
+  diselesaikan modul saat Cek Kesiapan terakhir, lengkap dengan ada tidaknya
+  key-nya, lalu mengarahkanmu ke sakelar TerIntegrasi dengan tombol
+  **Buka TerIntegrasi**. Pilihan lama yang telanjur tersimpan tidak dibaca
+  lagi, dan argumen manual lama `--provider`/`--model` diabaikan dengan pesan,
+  bukan diam-diam menang. Nama model bawaan tidak lagi tertulis di kode
+  TerClipper; tes penjaga memastikan itu, karena salinan kedua adalah persis
+  cara nama model pensiun bertahan di satu aplikasi.
+- **Limit berhenti dengan pilihanmu.** Kalau penyedia aktif tetap membatasi
+  laju sesudah ditunggu, pekerjaan berhenti dengan pesan yang menyebut
+  pilihannya: tunggu sebentar lalu jalankan lagi, atau pindah penyedia lewat
+  sakelar TerIntegrasi. TerClipper tidak pindah penyedia diam-diam, tidak
+  memutar key, dan tetap satu key per penyedia di Termux. Key itu tidak
+  muncul di log, payload, URL, argumen, atau pesan error, termasuk bila server
+  menggemakannya balik.
+- **Modul bersama yang tidak bisa dimundurkan.** APK membawa salinan
+  `ter_ai.py` v1.0.0 yang sama persis kata per kata dengan modul keluarga,
+  dijaga tes perbandingan. Sebarkan Skrip membaca versi modul yang sudah ada
+  di tablet sebelum mengubah apa pun, mencadangkan yang lebih tua atau sama ke
+  `~/.ter-family/backup-<stempel>/`, dan melewati yang lebih baru dengan pesan
+  yang jelas tanpa menggagalkan deploy TerClipper sendiri. Skrip mencari modul
+  di `~/.ter-family/` lebih dulu, lalu di sebelahnya sendiri sebagai jaring
+  pengaman.
+- **Checkpoint selamat dari update ini.** Nomor tanda tangan checkpoint tidak
+  naik, karena cara render tidak berubah. Tesnya merender sungguhan lewat jalur
+  `cmd_render`, menaikkan nomor versi aplikasi sekaligus skrip, lalu
+  membuktikan klipnya dilewati dan ffmpeg tidak dipanggil lagi.
+
+Yang belum terbukti tetap belum terbukti: belum ada yang menjalankan ini di
+tablet, jadi `termux-am` yang membangunkan TerIntegrasi, deploy sungguhan ke
+`~/.ter-family/`, dan panggilan Gemini atau OpenRouter sungguhan masih
+menunggu uji di tanganmu. Uji terkecilnya ada di bagian bawah.
 
 ## Apa yang berubah di v1.2.0
 
@@ -236,7 +302,8 @@ fitur baru, karena fondasinya belum pernah terbukti di tablet.
   dan skrip dan penandanya, preset beserta rentangnya, profil, gaya caption,
   rasio, penyedia, folder hasil, serta subperintah dan argumen tiap perintah.
   Nama model Gemini bawaan hanya hidup di skrip, dan layar membacanya dari hasil
-  Cek Kesiapan, jadi tidak ada salinan kedua yang bisa ketinggalan.
+  Cek Kesiapan, jadi tidak ada salinan kedua yang bisa ketinggalan. (Sejak
+  v1.3.0 tempatnya pindah ke modul bersama `ter_ai.py`; lihat di atas.)
 
 Wake lock sengaja belum dibuat. Jalan yang benar adalah wake lock milik Termux
 sendiri, tetapi pelepasannya belum bisa dibuktikan di tablet, dan skrip yang
@@ -327,13 +394,28 @@ APK diunggah pemilik repo sendiri lewat **Add file → Upload files** ke folder
 [`releases/`](releases/), karena jalur GitHub yang dipakai agen hanya bisa
 mengirim berkas teks UTF-8. Bukan soal izin, jalurnya memang teks saja.
 
-APK v1.2.0: `TerClipper-v1.2.0-debug.apk`, 2.759.805 byte, SHA-256
-`c3475b1466297d159ff5a09941da089613f8a6a33cc8810f4c643c843711b5d9`. Sertifikat
+APK v1.3.0: `TerClipper-v1.3.0-debug.apk`, 2.485.393 byte, SHA-256
+`7b934ac49bd89bab2f2ef5187b3dbb3137d7deadd31736c486a691aff7c205e4`. Itu satu-
+satunya berkas yang tinggal diunggah pemilik lewat **Add file → Upload files**
+ke `releases/`; kodenya sendiri sudah sampai ke `main`. Sertifikat
 penandatangannya `CN=TerClipper Debug, OU=Ulil, O=Ulil, C=ID` dengan sidik jari
 SHA-256 `82b32bd39ad6dd0f157161fea8473e7a1a199a83af4159ea3c5d8292bf4a475b`, sama
-persis dengan v1.1.0 dan v1.0.0 yang diperiksa ulang dengan `apksigner`, jadi
-APK ini bisa menimpa yang sudah terpasang tanpa uninstall dulu. Ukurannya turun
-karena ikonnya sekarang vektor, bukan sepuluh PNG dan satu JPG.
+persis dengan versi-versi sebelumnya yang diperiksa ulang dengan `apksigner`,
+jadi APK ini bisa menimpa yang sudah terpasang tanpa uninstall dulu, dan ia
+tetap tanpa izin INTERNET.
+
+Satu hal soal build kali ini perlu disebut apa adanya. Daemon Gradle tidak bisa
+jalan di mesin pengembangan karena memori bersama mesin itu sedang penuh oleh
+pekerjaan lain — bukan karena kodenya — jadi APK ini dirakit dari komponen
+toolchain yang sama: compiler Kotlin 2.4.21 untuk sumbernya, `aapt2` dengan
+ID resource stabil dari build sebelumnya, `d8`, `zipalign`, lalu `apksigner`
+dengan keystore yang sama. Pustaka dan resource-nya hasil Gradle v1.2.0 yang
+tidak berubah, dan perbandingan berkas per berkas terhadap APK lama
+membuktikannya: yang berbeda hanya manifest, dex proyek, `tc_main.py`, dan
+`ter_ai.py` yang baru, sedangkan `resources.arsc` dan seluruh `res/` sama
+persis. Tes unit Kotlin-nya juga dijalankan langsung dengan JUnit. Build Gradle
+biasa tetap jalan yang benar begitu memorinya longgar, dan tidak ada yang
+berubah di berkas build untuk mengakali keadaan ini.
 Keystore debug-nya milik TerClipper sendiri, bukan punya TermuxTube, supaya
 versi berikutnya bisa menimpa yang sudah terpasang. Keystore itu sendiri tidak
 pernah naik ke repo.
@@ -362,18 +444,32 @@ keystore, tanpa folder build, dan tanpa rahasia apa pun.
 
 Sudah dibuktikan di mesin pengembangan:
 
-- 96 tes Python lolos lewat `unittest discover`: 51 tes lama, 30 tes perbaikan
-  v1.1.0, dan 15 tes penjaga nilai duplikat. Jalur checkpoint-nya dicoba ujung ke
+- 116 tes Python lolos lewat `unittest discover`: 96 yang lama (51 tes awal,
+  30 tes perbaikan v1.1.0, 15 tes penjaga nilai duplikat) plus 20 tes v1.3.0.
+  Yang baru menuntut kabar keluarga ujung ke ujung dengan `am` tiruan —
+  analisis dan render selesai, kegagalan analisis, render kosong yang
+  dikabarkan gagal, cek kesiapan dan pencarian yang tidak ikut persen, payload
+  kecil walau pekerjaannya besar, dan kabar yang gagal tanpa menjatuhkan
+  pekerjaan — lalu sakelar konfigurasi yang benar-benar mengubah penyedia dan
+  model usulan momen dengan transport tiruan, argumen penyedia lama yang
+  diabaikan dengan pesan, limit yang berhenti dengan pilihan dan tidak mencoba
+  penyedia kedua, checkpoint yang selamat dari kenaikan versi, key yang tidak
+  muncul di URL, payload, log, pesan error, `repr`, maupun argv broadcast,
+  salinan `ter_ai.py` yang sama persis, dan shell deploy dari `TermuxRunner.kt`
+  yang dijalankan sungguhan untuk deploy baru, modul lama yang dicadangkan,
+  modul lebih baru yang tidak ditimpa, dan skrip tablet lebih baru yang
+  membatalkan semuanya. Jalur checkpoint-nya dicoba ujung ke
   ujung di `cmd_render` sungguhan — render, ulangi, perbaiki subtitle di tempat,
   ganti folder tujuan — dengan ffmpeg dan ffprobe yang dipalsukan, jadi yang
   terbukti keputusan checkpoint-nya, bukan kecepatan render-nya. Penjaga
   duplikatnya juga dicoba dengan sengaja merusak rentang preset dan nama extra
   broadcast di salinan Kotlin, dan dua-duanya memang menggagalkan tes.
-- 15 tes unit Kotlin lolos: 12 yang lama, plus tiga untuk riwayat pekerjaan
-  (belum ada data bukan 0%, satu job dihitung sekali, hanya kabar akhir yang
-  masuk).
+- 17 tes unit Kotlin lolos, dijalankan dengan JUnit: 15 yang lama, dengan tes
+  riwayat pekerjaan yang sekarang juga menuntut cek kesiapan dan pencarian
+  tidak ikut persen, plus dua untuk penyedia bersama dari Cek Kesiapan dan
+  analisis yang tidak lagi mengirim penyedia atau model.
 - Dua render ffmpeg sungguhan berhasil ujung ke ujung, dan dijalankan ulang
-  untuk v1.1.0 sampai "SEMUA BUKTI E2E LOLOS". Klip film profil Film
+  untuk v1.3.0 sampai "SEMUA BUKTI E2E LOLOS". Klip film profil Film
   pada preset Reels keluar 1080x1920, dari kandidat 40,4 detik jadi 35,0 detik
   sesudah jeda mati dibuang. Klip profil Dokumentasi pada preset X keluar
   1920x1080, dari 49,6 detik jadi 41,5 detik. Antrean yang berisi satu kandidat
@@ -381,40 +477,55 @@ Sudah dibuktikan di mesin pengembangan:
   lagi terlacak di repo; menjalankan `tests/e2e_render.py` membuat ulang
   ringkasan dan gambarnya di `tests/artifacts/`.
 - APK final terverifikasi sebagai berkas: ukuran, SHA-256, paket/versi/minSdk
-  lewat `aapt2`, tanda tangan lewat `apksigner`, dan `tc_main.py` yang sudah
-  diperbaiki ada di dalam APK dengan hash yang sama persis seperti sumbernya.
+  dan daftar izinnya lewat `aapt2` (tanpa INTERNET), tanda tangan lewat
+  `apksigner`, serta `tc_main.py` dan `ter_ai.py` di dalam APK dengan hash yang
+  sama persis seperti sumbernya. Cara merakitnya kali ini dijelaskan di bagian
+  APK di atas, karena daemon Gradle-nya tidak kebagian memori.
 
 **Belum terverifikasi di tablet sama sekali.** Belum ada yang memasang APK ini
 di tablet ulil, jadi belum terbukti: izin RUN_COMMAND dan penyebaran skripnya
 jalan, ffmpeg Termux punya libass dan filter yang dibutuhkan, font-nya ketemu,
-panggilan Gemini sungguhan berhasil dengan key di Termux, broadcast kabarnya
-sampai ke aplikasi (termasuk saat proses aplikasi sudah dimatikan Android),
-kecepatan render-nya di tablet, dan apakah klip hasil bisa dibuka serta
-dibagikan dari `Movies/TerClipper`. Video uji di mesin pengembangan juga video
+panggilan Gemini atau OpenRouter sungguhan berhasil dengan key di Termux,
+broadcast kabarnya sampai ke aplikasi (termasuk saat proses aplikasi sudah
+dimatikan Android), kabar `FAMILY_EVENT` membangunkan TerIntegrasi yang
+prosesnya sudah dimatikan, deploy sungguhan ke `~/.ter-family/`, dan perilaku
+limit 429 yang sebenarnya, kecepatan render-nya di tablet, dan apakah klip
+hasil bisa dibuka serta dibagikan dari `Movies/TerClipper`. Video uji di mesin pengembangan juga video
 buatan, bukan film Arab sungguhan, jadi rasa caption dan potongan jedanya pada
 dialog asli belum ada yang menonton.
 
 Itu sebabnya urutan uji pertama di atas dimulai dari Cek Kesiapan dan satu klip
 pendek. Hasil Cek Kesiapan di tablet adalah bukti pertama yang menentukan.
 
+Uji terkecil khusus v1.3.0, sesudah itu: pindahkan sakelar penyedia AI di
+TerIntegrasi, tutup TerIntegrasi, lalu jalankan satu analisis dan satu klip
+pendek di TerClipper. Pengaturan TerClipper harus menyebut penyedia yang baru
+sesudah Cek Kesiapan, dan log TerIntegrasi harus memuat pekerjaan itu sekali,
+bertanda "kabar langsung", tanpa catatan kedua sesudah pemindaian berkas.
+Cek kesiapan dan pencarian hasil tidak boleh menggerakkan persennya.
+
 ## Struktur dan build
 
 ```
 app/src/main/java/com/ulil/terclipper/   UI Views/Kotlin polos, empat layar
   TerDesign.kt                            warna dan bentuk bersama keluarga Ter
-app/src/main/assets/scripts/tc_main.py   satu-satunya skrip Termux
+app/src/main/assets/scripts/tc_main.py   skrip Termux TerClipper
+app/src/main/assets/scripts/ter_ai.py    modul bersama keluarga Ter, salinan persis
 app/src/test/                            tes unit Kotlin
 tests/test_tc_main.py                    tes Python, tanpa jaringan
 tests/test_perbaikan_110.py              tes perbaikan audit v1.1.0
 tests/test_kontrak_duplikat.py           penjaga nilai Kotlin lawan Python
+tests/test_kabar_dan_ai_130.py           kabar keluarga, sakelar AI, deploy modul
 tests/e2e_render.py                      render ffmpeg sungguhan, lambat
 SPEC.md                                  spesifikasi awal dari ulil
 README-ANDROID.md                        kontrak intent dan catatan build
 ```
 
-Skripnya sengaja satu berkas dan hanya memakai stdlib: ffmpeg lewat subprocess,
-AI lewat `urllib`, tanpa SDK dan tanpa pip. Daftar deploy Android karena itu
-tidak bisa melupakan modul pendamping.
+Skripnya hanya memakai stdlib: ffmpeg lewat subprocess, tanpa SDK dan tanpa
+pip. Yang dulu satu berkas sekarang dua, dan yang kedua bukan milik
+TerClipper — `ter_ai.py` disalin apa adanya dari modul bersama keluarga Ter,
+jadi memperbaikinya berarti memperbaikinya di sana lalu menyalinnya lagi.
+Deploy menolak jalan kalau salah satu berkas hilang dari APK.
 
 Build-nya Gradle 9.3.1, AGP 9.1.1, JDK 21, Kotlin 2.4.21. Catatan lengkap soal
 patokan versi dan cache ada di [README-ANDROID.md](README-ANDROID.md). Ingat

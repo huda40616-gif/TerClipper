@@ -181,7 +181,13 @@ class PayloadTest {
       JobEvent("job-1", state, "", "", -1, payload, 0L)
     assertNull(JobHistory.outcomeOf(e("running")))
     assertNull(JobHistory.outcomeOf(e("tidak-dikenal")))
-    assertEquals(true, JobHistory.outcomeOf(e("selftest")))
+    // Cek kesiapan dan pencarian bukan pekerjaan yang dinilai, persis tabel
+    // job_kind kontrak keluarga. Error-nya pun tidak ikut.
+    assertNull(JobHistory.outcomeOf(e("selftest")))
+    assertNull(JobHistory.outcomeOf(e("discovered")))
+    assertNull(JobHistory.outcomeOf(e("error", """{"job_kind":"selftest"}""")))
+    assertNull(JobHistory.outcomeOf(e("error", """{"job_kind":"discover"}""")))
+    assertEquals(false, JobHistory.outcomeOf(e("error", """{"job_kind":"analysis"}""")))
     assertEquals(true, JobHistory.outcomeOf(e("candidates")))
     assertEquals(false, JobHistory.outcomeOf(e("error")))
     // Selesai sebagian tetap pekerjaan selesai; selesai tanpa satu klip pun
@@ -190,5 +196,31 @@ class PayloadTest {
       """{"clips":[{"path":"/x/a.mp4"}],"failures":[{"candidate_id":2,"error":"x"}]}""")))
     assertEquals(false, JobHistory.outcomeOf(e("done",
       """{"clips":[],"failures":[{"candidate_id":2,"error":"x"}]}""")))
+  }
+  @Test fun penyediaBersamaDariCekKesiapanBukanPilihanLokal() {
+    val ai = AiShared.parse(
+      """{"version":"1.3.0","key_present":{"gemini":true,"openrouter":false},
+         "ai":{"provider":"openrouter","provider_name":"OpenRouter",
+               "model":"vendor/model-uji","source":"konfigurasi",
+               "config_exists":true,"module_version":"1.0.0"}}""")
+    assertEquals("OpenRouter", ai?.providerName)
+    assertEquals("vendor/model-uji", ai?.model)
+    assertEquals("konfigurasi", ai?.source)
+    assertEquals(false, ai?.keyPresent) // key penyedia aktif, bukan yang lain
+    // Belum pernah terbaca berarti null; layar bilang begitu, bukan menebak.
+    assertNull(AiShared.parse(""))
+    assertNull(AiShared.parse("""{"ffmpeg":true}"""))
+    assertNull(AiShared.parse("""{"ai":{"provider":"gemini"}}"""))
+    assertNull(AiShared.parse("{rusak"))
+  }
+
+  @Test fun analisisTidakMengirimPenyediaAtauModel() {
+    val a = TcCommands.analyze(
+      "j1", Source(folder = "/f"), ClipSettings(preset = "reels"))
+    // Sakelar TerIntegrasi sumber kebenarannya; aplikasi tidak punya pintu
+    // untuk menimpanya lewat argumen.
+    assertFalse(a.contains("--provider"))
+    assertFalse(a.contains("--model"))
+    assertTrue(a.containsAll(listOf("analyze", "--job-id", "j1", "--preset", "reels")))
   }
 }

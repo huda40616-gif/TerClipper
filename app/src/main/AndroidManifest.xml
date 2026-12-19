@@ -17,6 +17,10 @@
     <queries>
         <package android:name="com.termux" />
         <package android:name="com.termux.api" />
+        <!-- Hanya untuk tombol Buka TerIntegrasi di Pengaturan, tempat
+             sakelar penyedia AI bersama tinggal. Kabar FAMILY_EVENT
+             dikirim skrip Termux, bukan aplikasi ini. -->
+        <package android:name="id.ulil.terintegrasi" />
         <intent>
             <action android:name="com.termux.RUN_COMMAND" />
         </intent>

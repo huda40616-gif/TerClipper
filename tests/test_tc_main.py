@@ -282,51 +282,62 @@ class CaptionAssTest(unittest.TestCase):
 
 
 class AiErrorTest(unittest.TestCase):
+    """Perilaku error yang dulu milik klien sendiri, sekarang modul bersama.
+
+    Tesnya tetap menuntut perilaku yang sama — permanen berhenti seketika,
+    429 menghormati Retry-After, gangguan terbatas — tetapi kliennya datang
+    dari make_ai_client, jadi angka TerClipper yang ikut teruji juga.
+    """
+
     def client(self, responses, **kw):
         antrian = list(responses)
         tidur = []
-        c = tc.AiClient("gemini", key="kunci-tes",
-                        transport=lambda *a: antrian.pop(0),
-                        sleep=tidur.append, **kw)
+        resolved = tc.ter_ai.resolve_provider(config={"default": "gemini"})
+        c = tc.make_ai_client(
+            resolved=resolved, transport=lambda *a: antrian.pop(0),
+            sleep=tidur.append, environ={"GEMINI_API_KEY": "kunci-tes"},
+            bashrc="/tidak/ada/.bashrc", **kw)
         c.tidur = tidur
         return c
 
     def test_klasifikasi(self):
-        for status, jenis in ((400, tc.PermanentError), (401, tc.PermanentError),
-                              (403, tc.PermanentError), (404, tc.PermanentError),
-                              (429, tc.RateLimitError), (500, tc.TransientError),
-                              (503, tc.TransientError)):
+        ta = tc.ter_ai
+        for status, jenis in ((400, ta.PermanentError), (401, ta.PermanentError),
+                              (403, ta.PermanentError), (404, ta.PermanentError),
+                              (429, ta.RateLimitError), (500, ta.TransientError),
+                              (503, ta.TransientError)):
             with self.assertRaises(jenis):
-                tc.raise_for_status(tc.HttpResponse(status, {}, '{"error":{"message":"x"}}'),
+                ta.raise_for_status(ta.HttpResponse(status, {}, '{"error":{"message":"x"}}'),
                                     "gemini", "m")
-        tc.raise_for_status(tc.HttpResponse(200, {}, "{}"), "gemini", "m")
+        ta.raise_for_status(ta.HttpResponse(200, {}, "{}"), "gemini", "m")
 
     def test_permanen_berhenti_seketika(self):
-        c = self.client([tc.HttpResponse(404, {}, "{}")])
-        with self.assertRaises(tc.PermanentError) as ctx:
+        c = self.client([tc.ter_ai.HttpResponse(404, {}, "{}")])
+        with self.assertRaises(tc.ter_ai.PermanentError) as ctx:
             c.call("s", "u")
         self.assertEqual(c.calls, 1)
         self.assertEqual(c.tidur, [])
         self.assertIn("pensiun", str(ctx.exception))
 
     def test_429_menghormati_retry_after_lalu_berhasil(self):
-        ok = tc.HttpResponse(200, {}, json.dumps(
+        ok = tc.ter_ai.HttpResponse(200, {}, json.dumps(
             {"candidates": [{"content": {"parts": [{"text": '{"candidates":[]}'}]}}]}))
-        c = self.client([tc.HttpResponse(429, {"retry-after": "42"}, "{}"), ok])
+        c = self.client([tc.ter_ai.HttpResponse(429, {"retry-after": "42"}, "{}"), ok])
         self.assertIn("candidates", c.call("s", "u"))
         self.assertEqual(c.tidur, [42.0])
 
     def test_429_terus_berhenti_rapi_tanpa_pindah_penyedia(self):
-        c = self.client([tc.HttpResponse(429, {"retry-after": "10"}, "{}")] * 5)
-        with self.assertRaises(tc.TcError) as ctx:
+        c = self.client([tc.ter_ai.HttpResponse(429, {"retry-after": "10"}, "{}")] * 5)
+        with self.assertRaises(tc.ter_ai.RateLimitExhausted) as ctx:
             c.call("s", "u")
         self.assertIn("OpenRouter", str(ctx.exception))
+        self.assertIn("TerIntegrasi", str(ctx.exception))
         self.assertIn("tidak memutar key", str(ctx.exception))
-        self.assertEqual(c.calls, 3)               # terbatas
+        self.assertEqual(c.calls, 3)               # dua kali menunggu, lalu berhenti
 
     def test_5xx_diulang_terbatas(self):
-        c = self.client([tc.HttpResponse(503, {}, "{}")] * 5)
-        with self.assertRaises(tc.TcError):
+        c = self.client([tc.ter_ai.HttpResponse(503, {}, "{}")] * 5)
+        with self.assertRaises(tc.ter_ai.AiError):
             c.call("s", "u")
         self.assertEqual(c.calls, 3)
 
@@ -334,25 +345,31 @@ class AiErrorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, ".bashrc")
             open(path, "w").write(
-                "export GEMINI_API_KEY='lama'\n"
+                "export GEMINI_API_KEY=lama\n"
                 "echo jahat\n"
-                'export GEMINI_API_KEY="baru"\n'
+                "export GEMINI_API_KEY='baru'\n"
                 "OPENROUTER_API_KEY=or-123\n")
-            self.assertEqual(tc.key_from_bashrc(("GEMINI_API_KEY",), path), "baru")
-            self.assertEqual(tc.key_from_bashrc(("OPENROUTER_API_KEY",), path), "or-123")
-            self.assertEqual(tc.key_from_bashrc(("TIDAK_ADA",), path), "")
+            # Yang boleh keluar cuma ada/tidaknya, jadi itu yang dituntut.
+            self.assertTrue(tc.ter_ai.key_present("gemini", environ={}, bashrc=path))
+            self.assertTrue(tc.ter_ai.key_present("openrouter", environ={}, bashrc=path))
+            self.assertFalse(tc.ter_ai.key_present(
+                "gemini", environ={}, bashrc=os.path.join(d, "tidak-ada")))
 
     def test_tanpa_key_pesan_jelas(self):
         with self.assertRaises(tc.TcError) as ctx:
-            tc.AiClient("openrouter", key="")
+            tc.make_ai_client(
+                resolved=tc.ter_ai.resolve_provider(config={"default": "openrouter"}),
+                environ={}, bashrc="/tidak/ada/.bashrc")
         self.assertIn("OPENROUTER_API_KEY", str(ctx.exception))
+        self.assertIn("TerIntegrasi", str(ctx.exception))
 
     def test_parse_json_model(self):
-        self.assertEqual(tc.parse_model_json('```json\n{"a":1}\n```'), {"a": 1})
-        self.assertEqual(tc.parse_model_json('[{"a":1}]'), {"candidates": [{"a": 1}]})
-        with self.assertRaises(tc.TcError):
-            tc.parse_model_json("maaf, tidak bisa")
-
+        parse = lambda t: tc.bungkus_kandidat(tc.ter_ai.parse_model_json(t))
+        self.assertEqual(parse('```json\n{"a":1}\n```'), {"a": 1})
+        # Daftar dari call_json dibungkus jadi kandidat di sisi TerClipper.
+        self.assertEqual(parse('[{"a":1}]'), {"candidates": [{"a": 1}]})
+        with self.assertRaises(tc.ter_ai.ModelOutputError):
+            parse("maaf, tidak bisa")
 
 class DiscoverTest(unittest.TestCase):
     def test_downloads_rata_dan_folder_job(self):
@@ -520,10 +537,14 @@ class ReporterTest(unittest.TestCase):
         am, log = self._am_palsu(kode_eksplisit=0)
         with redirect_stdout(io.StringIO()):
             tc.Reporter("j1", am_path=am).emit("done", "Selesai", "ok", 100, {})
-        panggilan = [json.loads(x) for x in open(log, encoding="utf-8")]
+        semua = [json.loads(x) for x in open(log, encoding="utf-8")]
+        panggilan = [a for a in semua if tc.ACTION in a]
         self.assertEqual(len(panggilan), 1)  # eksplisit berhasil, tanpa cadangan
         self.assertEqual(panggilan[0][:5], ["broadcast", "-a", tc.ACTION,
                                             "-p", "com.ulil.terclipper"])
+        # Kabar keduanya ke TerIntegrasi; bentuknya diuji test_kabar_dan_ai_130.
+        self.assertEqual(len([a for a in semua
+                              if tc.ter_ai.FAMILY_ACTION in a]), 1)
 
     def test_broadcast_jatuh_ke_implisit_bila_eksplisit_gagal(self):
         import io
@@ -532,8 +553,13 @@ class ReporterTest(unittest.TestCase):
         buf = io.StringIO()
         with redirect_stdout(buf):
             record = tc.Reporter("j2", am_path=am).emit("error", "Render", "x", -1, {})
-        panggilan = [json.loads(x) for x in open(log, encoding="utf-8")]
+        semua = [json.loads(x) for x in open(log, encoding="utf-8")]
+        panggilan = [a for a in semua if tc.ACTION in a]
         self.assertEqual(len(panggilan), 2)
+        # am yang menolak -p juga menolak kabar keluarga, dan itu tidak
+        # menggagalkan apa pun.
+        self.assertEqual(len([a for a in semua
+                              if tc.ter_ai.FAMILY_ACTION in a]), 1)
         self.assertIn("-p", panggilan[0])
         self.assertNotIn("-p", panggilan[1])  # cadangan implisit lama
         self.assertEqual(record["state"], "error")  # pekerjaan tidak ikut mati

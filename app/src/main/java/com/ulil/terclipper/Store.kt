@@ -33,8 +33,7 @@ class Store(context: Context) {
       preset = p.getString("set_preset", "tiktok").orEmpty().ifEmpty { "tiktok" },
       frame = p.getString("set_frame", "blur").orEmpty().ifEmpty { "blur" },
       xAspect = p.getString("set_x_aspect", "16:9").orEmpty().ifEmpty { "16:9" },
-      provider = p.getString("set_provider", "gemini").orEmpty().ifEmpty { "gemini" },
-      model = p.getString("set_model", "").orEmpty(),
+      // set_provider/set_model lama sengaja tidak dibaca lagi; lihat Models.kt.
       maxCandidates = p.getInt("set_max_candidates", 8),
       watermark = p.getString("set_watermark", "").orEmpty(),
       credit = p.getString("set_credit", "").orEmpty(),
@@ -48,8 +47,8 @@ class Store(context: Context) {
     )
     set(v) = p.edit()
       .putString("set_preset", v.preset).putString("set_frame", v.frame)
-      .putString("set_x_aspect", v.xAspect).putString("set_provider", v.provider)
-      .putString("set_model", v.model).putInt("set_max_candidates", v.maxCandidates)
+      .putString("set_x_aspect", v.xAspect)
+      .putInt("set_max_candidates", v.maxCandidates)
       .putString("set_watermark", v.watermark).putString("set_credit", v.credit)
       .putString("set_music", v.music).putString("set_output_dir", v.outputDir)
       .putString("set_profile", v.profile).putString("set_caption_style", v.captionStyle)
@@ -93,6 +92,13 @@ class Store(context: Context) {
   var selftestText: String
     get() = p.getString("selftest_text", "").orEmpty()
     private set(v) = p.edit().putString("selftest_text", v).apply()
+
+  /** Payload Cek Kesiapan apa adanya, supaya layar Pengaturan bisa membaca
+   *  penyedia AI bersama yang diselesaikan ter_ai.py. Teks di atas untuk
+   *  manusia; ini untuk kode, dan dua-duanya tanpa key. */
+  var selftestJson: String
+    get() = p.getString("selftest_json", "").orEmpty()
+    private set(v) = p.edit().putString("selftest_json", v).apply()
 
   var selftestAt: Long
     get() = p.getLong("selftest_at", 0L)
@@ -174,7 +180,7 @@ class Store(context: Context) {
       "selftest" -> ed.putString(
         "selftest_text",
         listOf(e.message, Payloads.describe(e.payloadJson)).filter { it.isNotBlank() }.joinToString("\n"),
-      ).putLong("selftest_at", e.receivedAt)
+      ).putLong("selftest_at", e.receivedAt).putString("selftest_json", e.payloadJson)
     }
     // Kabar akhir masuk riwayat sebelum ev_* ditimpa, supaya kabar lama yang
     // jadi benih riwayat (lihat jobHistory) tidak ikut hilang. Yang masih

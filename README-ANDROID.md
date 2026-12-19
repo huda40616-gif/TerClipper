@@ -1,6 +1,6 @@
 # TerClipper — sisi Android
 
-Aplikasi `com.ulil.terclipper` (versionName 1.2.0, versionCode 3, minSdk 24,
+Aplikasi `com.ulil.terclipper` (versionName 1.3.0, versionCode 4, minSdk 24,
 targetSdk 37, ikon keluarga Ter dengan gunting kecil) yang mengantar pengguna dari
 hasil TermuxTube — atau video lain bersubtitle bertimestamp — ke klip pendek.
 Pekerjaan beratnya tetap di Termux: aplikasi ini tidak punya izin INTERNET,
@@ -130,19 +130,33 @@ bisa, pengguna diminta mengisi path manual.
 
 Tombol "Sebarkan Skrip" membaca daftar berkas dari `assets/scripts/` saat
 runtime (`list("scripts")`, menyaring `__pycache__` dan `.pyc`), jadi modul
-pendamping boleh bertambah tanpa mengubah kode Android. Di v1 isinya memang
-hanya `tc_main.py`.
+pendamping boleh bertambah tanpa mengubah kode Android. Sejak v1.3.0 isinya
+`tc_main.py` dan `ter_ai.py`, modul bersama keluarga Ter yang salinannya sama
+persis di tiap aplikasi, dan deploy menolak jalan kalau salah satunya hilang
+dari APK.
 
 Polanya sama seperti TermuxTube, dan deploy jalan di terminal yang kelihatan
 karena hasilnya perlu dibaca manusia:
 
-1. Periksa `~/terclipper/.terclipper-scripts-version` dulu. Kalau versi di
-   tablet lebih baru daripada paket aplikasi (1.2.0), seluruh deploy
-   dibatalkan sebelum satu berkas pun diubah.
+1. Periksa `~/terclipper/.terclipper-scripts-version` dulu, sekalian
+   `TER_AI_VERSION` modul bersama yang sudah ada di `~/.ter-family/`. Kalau
+   versi skrip di tablet lebih baru daripada paket aplikasi (1.3.0), seluruh
+   deploy dibatalkan sebelum satu berkas pun diubah.
 2. Cadangkan berkas lama ke `~/terclipper/backup-<stempel-waktu>/`.
 3. Pasang tiap berkas dari muatan gzip+Base64 lewat berkas sementara lalu
    `mv`, `chmod +x`, dan laporkan ukurannya.
-4. Penanda versi hanya ditulis kalau semua berkas berhasil.
+4. Sebarkan `ter_ai.py` ke `~/.ter-family/`. Modul tablet yang lebih baru,
+   dari aplikasi Ter lain, dilewati dengan pesan `[LEWATI]` dan tidak
+   menggagalkan deploy TerClipper; yang lebih tua atau sama dicadangkan ke
+   `~/.ter-family/backup-<stempel>/` dulu, lalu ditulis lewat berkas
+   sementara. `tc_main.py` mencari `~/.ter-family/` lebih dulu dan salinan di
+   `~/terclipper/` cuma jaring pengaman.
+5. Penanda versi hanya ditulis kalau semua berkas berhasil.
+
+Shell deploy itu dijalankan sungguhan oleh tes Python, yang mengambilnya dari
+`TermuxRunner.kt` sendiri: deploy baru, modul lama yang dicadangkan, modul
+lebih baru yang tidak ditimpa, dan skrip tablet lebih baru yang membatalkan
+semuanya.
 
 Perintah job (`discover`, `analyze`, `render`, `selftest`) jalan di latar
 lewat `bash -lc 'exec python3 "$HOME/terclipper/tc_main.py" "$@"'` dengan
@@ -181,6 +195,27 @@ stdout, dan pending intent RUN_COMMAND tetap jadi jaring pengaman terakhir.
 Tiga keadaan itu — eksplisit berhasil, eksplisit gagal lalu jatuh ke implisit,
 dan `am` tidak ada sama sekali — punya tes Python sendiri dengan `am` palsu.
 Yang belum terbukti adalah broadcast sungguhannya di tablet.
+
+Sejak v1.3.0 kabar itu ada kabar keduanya, dan yang kedua bukan urusan
+aplikasi ini: `tc_main.py` mengirim `id.ulil.terintegrasi.FAMILY_EVENT`
+langsung ke TerIntegrasi lewat `FamilyReporter` di modul bersama, karena
+broadcast ke paket sendiri memang tidak diantarkan Android ke aplikasi lain.
+Pemetaannya di sisi pengirim — `candidates` jadi `done`/`analysis`, render
+`done`/`render` dengan folder dan klipnya, `error` jadi `failed`, `selftest`
+jadi `info`, `discover` tidak dikirim — dan `JOB_STATUS` tidak berubah.
+Satu-satunya kolom baru di payload lama adalah `job_kind` aditif, yang dipakai
+`JobHistory` supaya cek kesiapan dan pencarian, termasuk error-nya, tidak ikut
+persen keberhasilan Beranda.
+
+Penyedia AI juga bukan urusan layar ini lagi. `ClipSettings` tidak punya
+penyedia atau model, `TcCommands.analyze` tidak mengirim `--provider` atau
+`--model`, dan pilihan lama di SharedPreferences tidak dibaca. Layar Pengaturan
+menampilkan `AiShared.parse(store.selftestJson)` — penyedia, model, asalnya,
+ada tidaknya key, versi modul — plus kapan itu terbaca, karena tulisan itu bisa
+ketinggalan sakelar yang baru dipindah sedangkan pekerjaannya selalu membaca
+yang paling baru. Tombol **Buka TerIntegrasi** mengantar ke sakelarnya; paket
+`id.ulil.terintegrasi` karena itu ada di `<queries>`, dan itu satu-satunya
+alasan ia di sana.
 
 Keadaan terakhir (tahap/persen, daftar discover, kandidat, centang,
 suntingan, hasil, layar terakhir) disimpan di SharedPreferences tiap ada

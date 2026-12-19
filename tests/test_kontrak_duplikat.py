@@ -150,9 +150,20 @@ class PilihanDuplikatTest(unittest.TestCase):
             self.assertIn(profil["caption_style"], gaya_kotlin)
 
     def test_penyedia_bingkai_dan_folder_hasil(self):
-        penyedia = set(re.findall(r'provider == "([a-z]+)"', MAIN))
-        self.assertEqual(penyedia, set(tc.DEFAULT_MODELS))
-        self.assertEqual(set(tc.DEFAULT_MODELS), set(tc.API_KEY_ENV))
+        # Penyedia tidak lagi dipilih di aplikasi ini. Yang dijaga sekarang
+        # justru ketiadaannya: tidak ada pemilih, tidak ada pilihan lokal
+        # yang disimpan, tidak ada argumen penyedia/model ke skrip, dan
+        # daftar penyedia hanya hidup di modul bersama.
+        self.assertEqual(set(re.findall(r'provider == "([a-z]+)"', MAIN)), set())
+        self.assertNotIn("copy(provider", MAIN)
+        self.assertNotIn("copy(model", MAIN)
+        self.assertNotIn('"--provider"', MODELS)
+        self.assertNotIn('"--model"', MODELS)
+        self.assertNotIn('getString("set_provider"', SEMUA_KOTLIN)
+        self.assertNotIn('getString("set_model"', SEMUA_KOTLIN)
+        self.assertIn("AiShared.parse", MAIN)
+        self.assertIn("TerIntegrasi", MAIN)
+        self.assertEqual(set(tc.ter_ai.PROVIDERS), set(tc.ter_ai.API_KEY_ENV))
         parser = tc.build_parser()
         render = parser._subparsers._group_actions[0].choices["render"]
         frame = next(a for a in render._actions if a.dest == "frame")
@@ -162,15 +173,27 @@ class PilihanDuplikatTest(unittest.TestCase):
                          tc.DEFAULT_OUTPUT_DIR)
 
     def test_nama_model_bawaan_hanya_di_satu_tempat(self):
-        # Di dalam aplikasi ini nama model hanya hidup di tc_main.py; layar
-        # membacanya dari hasil Cek Kesiapan.  Salinan di Kotlin adalah
-        # persis cara nama model pensiun bertahan di satu tempat dan
-        # diperbaiki di tempat lain.
-        for penyedia, model in tc.DEFAULT_MODELS.items():
-            self.assertNotIn(model, SEMUA_KOTLIN, penyedia)
-            self.assertNotIn(model, MANIFEST, penyedia)
-            self.assertEqual(SCRIPT.count(f'"{model}"'), 1, penyedia)
-        self.assertIn("Kosong = model bawaan skrip", MAIN)
+        # Satu tempat itu sekarang ter_ai.py, modul bersama keluarga Ter.
+        # Nama model bawaan dan cadangannya tidak boleh muncul di tc_main.py,
+        # Kotlin, atau manifest; salinan kedua adalah persis cara nama model
+        # pensiun bertahan di satu aplikasi sesudah diperbaiki di aplikasi
+        # lain. Alamat API dan nama variabel key ikut dijaga, karena
+        # kontraknya menyebut ketiganya.
+        bersama = baca(ROOT, "app", "src", "main", "assets", "scripts", "ter_ai.py")
+        model = list(tc.ter_ai.DEFAULT_MODELS.values()) + \
+            list(tc.ter_ai.DEFAULT_FALLBACK_MODELS.values())
+        self.assertTrue(model)
+        for nama in model:
+            self.assertIn(nama, bersama, nama)
+            self.assertNotIn(nama, SCRIPT, nama)
+            self.assertNotIn(nama, SEMUA_KOTLIN, nama)
+            self.assertNotIn(nama, MANIFEST, nama)
+        for hilang in ("DEFAULT_MODELS", "API_KEY_ENV", "GEMINI_URL",
+                       "OPENROUTER_URL", "key_from_bashrc", "urllib_transport",
+                       "raise_for_status", "generativelanguage.googleapis.com",
+                       "openrouter.ai/api"):
+            self.assertNotIn(hilang, SCRIPT, hilang)
+        self.assertNotIn("Kosong = model bawaan skrip", MAIN)
 
 
 class PerintahDuplikatTest(unittest.TestCase):

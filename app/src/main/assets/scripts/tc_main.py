@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-# terclipper-scripts-version: 1.2.0
+# terclipper-scripts-version: 1.3.0
 """TerClipper: potong klip pendek dari video ber-subtitle bertimestamp.
 
 Berjalan di Termux, dipanggil aplikasi Android lewat RUN_COMMAND.  Stdlib
-saja: ffmpeg/ffprobe lewat subprocess, AI lewat ``urllib`` murni, tanpa SDK
-dan tanpa pip.  Satu berkas dengan sengaja, supaya daftar deploy Android
-tidak bisa melupakan modul pendamping.
+saja: ffmpeg/ffprobe lewat subprocess, tanpa SDK dan tanpa pip.  Penyedia AI
+dan kabar langsung ke TerIntegrasi tinggal di modul bersama keluarga Ter,
+``ter_ai.py`` (salinan yang sama persis di tiap aplikasi, disebarkan deploy ke
+``~/.ter-family/``); skrip ini tidak menulis ulang nama model bawaan, alamat
+API, pembaca key, atau bentuk broadcast keluarganya.  Yang tetap milik
+TerClipper adalah prompt momennya dan pemeriksaan kandidatnya.
 
 Yang jujur perlu disebut di muka:
 
@@ -49,12 +52,23 @@ tiap status tetap dicetak sebagai satu baris JSON ke stdout.
 Persen tidak pernah dikarang: render memakai ``-progress`` ffmpeg, tahap
 yang tidak bisa diukur (menunggu AI) mengirim percent -1 dengan
 indeterminate true plus kabar berkala.
+
+Kabar itu ada kabar keduanya sejak v1.3.0: ``FAMILY_EVENT`` kecil ke
+TerIntegrasi lewat ``ter_ai.FamilyReporter``, karena broadcast yang diarahkan
+ke paket sendiri memang tidak diantarkan Android ke aplikasi lain.  Kata
+TerClipper diterjemahkan di sini, di sisi pengirim, ke kontrak keluarga
+(``candidates`` jadi ``done``/``analysis``, render selesai
+``done``/``render``, ``error`` jadi ``failed``, ``selftest`` jadi ``info``;
+``discover`` tidak dikirim, itu daftar untuk layar sendiri).  Broadcast
+``JOB_STATUS`` lama tidak berubah nama atau artinya, dan kabar keluarga yang
+gagal terkirim tidak pernah menggagalkan pekerjaan yang dikabarkannya.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import importlib.util
 import hashlib
 import json
 import os
@@ -65,14 +79,10 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
-import urllib.parse
-import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 
-TC_VERSION = "1.2.0"
+TC_VERSION = "1.3.0"
 ACTION = "com.ulil.terclipper.JOB_STATUS"
 PACKAGE = "com.ulil.terclipper"
 TERMUX_AM = "/data/data/com.termux/files/usr/bin/am"
@@ -253,19 +263,147 @@ def find_am() -> str | None:
     return None
 
 
+def _load_ter_ai():
+    """Modul bersama keluarga Ter: ~/.ter-family/ dulu, lalu sebelah skrip.
+
+    Salinan di sebelah skrip ini adalah jaring pengaman untuk tablet yang
+    deploy-nya belum lengkap, bukan sumber kebenaran kedua: deploy memang
+    menyebarkan berkas yang sama persis ke ~/.ter-family/, dan modul tablet
+    yang lebih baru di sana tidak pernah ditimpa aplikasi yang lebih tua.
+    Modul keluarga yang rusak tidak menjatuhkan TerClipper selama salinan di
+    sebelahnya sehat, tetapi kesalahannya disebut di stderr, bukan ditelan.
+    """
+    calon = [os.path.expanduser(os.path.join("~", ".ter-family", "ter_ai.py")),
+             os.path.join(os.path.dirname(os.path.abspath(__file__)), "ter_ai.py")]
+    sebab = []
+    for path in calon:
+        if not os.path.isfile(path):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("ter_ai", path)
+            modul = importlib.util.module_from_spec(spec)
+            sys.modules["ter_ai"] = modul
+            spec.loader.exec_module(modul)
+            return modul
+        except Exception as exc:            # modul rusak: coba calon berikutnya
+            sebab.append(f"{path}: {type(exc).__name__}: {exc}")
+            sys.modules.pop("ter_ai", None)
+    raise ImportError(
+        "Modul bersama keluarga Ter (ter_ai.py) tidak bisa dimuat, jadi "
+        "penyedia AI dan kabar ke TerIntegrasi belum bisa jalan. Tekan "
+        "Sebarkan Skrip ke Termux di TerClipper, lalu Cek Kesiapan lagi."
+        + (" Sebabnya: " + "; ".join(sebab) if sebab else
+           " Berkasnya tidak ada di ~/.ter-family/ maupun di sebelah tc_main.py."))
+
+
+ter_ai = _load_ter_ai()
+
+# Jenis pekerjaan per perintah, kata kontrak keluarga.  Analisis dan render
+# ikut persen keberhasilan; discover dan selftest tidak, dan penerima
+# menegakkan itu dari job_kind ini, bukan dari menebak nama tahap.
+JOB_KINDS = {"discover": "discover", "analyze": "analysis",
+             "render": "render", "selftest": "selftest"}
+
+
 class Reporter:
-    """Satu pintu untuk semua kabar ke aplikasi.
+    """Satu pintu untuk semua kabar ke aplikasi, dan kabar keluarganya.
 
     Tiap broadcast running membawa payload kemajuan yang sama bentuknya,
     persen -1 bila tidak terukur.  Broadcast yang gagal tidak pernah
-    menjatuhkan pekerjaan yang dikabarkannya.
+    menjatuhkan pekerjaan yang dikabarkannya — dua-duanya, yang ke
+    TerClipper sendiri maupun FAMILY_EVENT ke TerIntegrasi.
     """
 
-    def __init__(self, job_id: str, am_path: str | None = None):
+    def __init__(self, job_id: str, am_path: str | None = None,
+                 job_kind: str = "", family_runner=None):
         self.job_id = str(job_id or "")
         self.am = find_am() if am_path is None else (am_path or None)
         self.started = time.monotonic()
         self._lock = threading.Lock()
+        self._job_kind = job_kind or ""
+        self.title = ""
+        # am yang dimatikan (tes, di luar Termux) mematikan dua kabarnya
+        # sekaligus; am_path="" ke modul berarti diam, bukan cari sendiri.
+        self.family = ter_ai.FamilyReporter(
+            "terclipper", self.job_id, job_kind=self._job_kind or "analysis",
+            am_path=self.am or "", runner=family_runner)
+
+    @property
+    def job_kind(self) -> str:
+        return self._job_kind
+
+    @job_kind.setter
+    def job_kind(self, value: str) -> None:
+        self._job_kind = str(value or "")
+        if self._job_kind:
+            self.family.job_kind = self._job_kind
+
+    def _kabar_keluarga(self, state, stage, message, percent, payload):
+        """Terjemahkan kata TerClipper ke kontrak keluarga, lalu kirim.
+
+        Pemetaannya persis kontraknya: running tetap running dengan jenis
+        pekerjaan yang sedang jalan, candidates jadi done/analysis, render
+        yang selesai done/render dengan folder klip dan klipnya, error jadi
+        failed dengan jenis yang sedang jalan, selftest jadi info.
+        discover tidak dikirim sama sekali; daftar hasil itu untuk layar
+        TerClipper sendiri, bukan pekerjaan yang perlu dinilai siapa pun.
+
+        Satu penilaian tinggal di sini dengan sengaja: render yang selesai
+        tanpa satu klip pun jadi dikirim failed, walaupun JOB_STATUS-nya
+        tetap "done" seperti dulu.  Layar TerClipper sudah menghitungnya
+        gagal sejak riwayat pekerjaan ada, dan kabar keluarga yang menyebut
+        pekerjaan kosong itu berhasil akan membuat persen TerIntegrasi
+        berbohong.
+
+        Persen -1 diteruskan apa adanya; modul bersama mengubahnya jadi
+        null.  Seluruh fungsi ini dibungkus supaya tidak ada satu pun jalan
+        kabar yang bisa melempar ke pekerjaan utama, termasuk payload yang
+        bentuknya tidak disangka.
+        """
+        try:
+            kind = self._job_kind
+            if state == "discovered" or kind == "discover":
+                return None
+            if state == "candidates":
+                return self.family.done(
+                    stage or "AI memilih momen", message, job_kind="analysis",
+                    title=payload.get("source_title") or self.title,
+                    result_path=job_dir(self.job_id) if self.job_id else "",
+                    outputs=[os.path.join(job_dir(self.job_id),
+                                          "candidates.json")]
+                    if self.job_id else None)
+            if state == "done":
+                clips = [c for c in payload.get("clips") or []
+                         if isinstance(c, dict) and c.get("path")]
+                failures = payload.get("failures") or []
+                folder = str(payload.get("output_dir") or "")
+                if not clips and failures:
+                    return self.family.failed(
+                        "Merender klip", message, job_kind="render",
+                        title=self.title, result_path=folder)
+                return self.family.done(
+                    "Merender klip", message, job_kind="render",
+                    title=self.title, result_path=folder,
+                    outputs=[str(c["path"]) for c in clips])
+            if state == "selftest":
+                return self.family.info(
+                    stage or "Memeriksa kesiapan", message,
+                    job_kind="selftest", percent=None)
+            if state == "error":
+                # Kegagalan pemeriksaan atau pencarian bukan kegagalan
+                # pekerjaan: jenisnya tetap selftest/discover, jadi ia
+                # tercatat tanpa ikut persen.  discover sudah pulang di atas.
+                return self.family.failed(
+                    stage or "TerClipper", message,
+                    job_kind=kind or "analysis", title=self.title,
+                    percent=None)
+            if state == "running" and kind:
+                return self.family.running(
+                    stage, message, percent=percent, job_kind=kind,
+                    title=self.title)
+            return None
+        except Exception:
+            return None     # kabar hilang; pemindaian berkas menutup celahnya
 
     @staticmethod
     def _broadcast(command: list) -> bool:
@@ -286,7 +424,13 @@ class Reporter:
         # baris perintah am justru saat pekerjaan selesai.  Kabar yang
         # dipotong mengaku dipotong ("payload_dipotong"), dan berkas di
         # disk (clips.json, candidates.json) tetap lengkap.
-        payload = fit_broadcast_payload(payload or {})
+        payload = dict(payload or {})
+        if self._job_kind:
+            # Aditif di payload lama: layar TerClipper memakainya supaya
+            # error cek kesiapan tidak ikut persen keberhasilannya sendiri.
+            # Penerima lama mengabaikan kolom yang tidak dikenalnya.
+            payload.setdefault("job_kind", self._job_kind)
+        payload = fit_broadcast_payload(payload)
         payload_json = json.dumps(payload, ensure_ascii=False,
                                   separators=(",", ":"), allow_nan=False)
         percent = -1 if percent is None or percent < 0 else min(100, int(percent))
@@ -325,6 +469,13 @@ class Reporter:
                 if not self._broadcast([self.am, "broadcast", "-a", ACTION,
                                         "-p", PACKAGE] + extras):
                     self._broadcast([self.am, "broadcast", "-a", ACTION] + extras)
+            # Kabar kedua yang kecil untuk TerIntegrasi, sesudah kabar
+            # aplikasi sendiri.  Payload yang dipakai yang sudah dipotong,
+            # jadi klip yang disebut kabar keluarga tidak pernah lebih
+            # banyak daripada yang dilihat TerClipper; berkas di disk tetap
+            # yang lengkap.  Di dalam kunci yang sama supaya kabar berkala
+            # heartbeat tidak menyalip kabar akhirnya.
+            self._kabar_keluarga(state, stage, message, percent, payload)
         return record
 
     def running(self, stage: str, message: str = "", *, indeterminate: bool = True,
@@ -572,294 +723,85 @@ def word_times(cue: Cue, word_fixes: dict | None = None) -> list[tuple[float, fl
 
 
 # --------------------------------------------------------------------------- #
-# Penyedia AI: Gemini utama, OpenRouter pilihan sadar pengguna
+# Penyedia AI: modul bersama keluarga Ter, bukan salinan sendiri
 # --------------------------------------------------------------------------- #
-# Satu key per penyedia, dari tempat yang sama dengan TermuxTube: aplikasi
-# menulisnya ke ~/.bashrc dan sesi RUN_COMMAND tidak membacanya sendiri
-# (termux-url-opener me-source berkas itu).  Di sini berkas itu DIPARSE,
-# tidak dieksekusi, dan nilainya tidak pernah masuk log atau berkas hasil.
-# Tidak ada rotasi key/akun dan tidak ada pindah penyedia diam-diam: bila
-# Gemini habis, job berhenti rapi dan pengguna yang memilih lanjutannya.
+# Sakelar di TerIntegrasi menulis ~/.ter-family/ai-providers.json, dan
+# ter_ai.py yang menyelesaikannya jadi penyedia dan model.  TerClipper tidak
+# punya pintu untuk menimpanya: tidak ada parameter penyedia atau model di
+# bawah ini, layar Pengaturannya sudah berhenti memilih, dan argumen lama
+# --provider/--model hanya diterima untuk diabaikan dengan pesan.  Nama model
+# bawaan, alamat API, nama variabel key, pembaca ~/.bashrc, transport, dan
+# klasifikasi status semuanya tinggal di modul itu; tes penjaga memastikan
+# nama model bawaan tidak muncul lagi di kode TerClipper.
+#
+# Yang memang berbeda di TerClipper cuma angkanya, dan kontraknya yang
+# menetapkannya: suhu 0,4, dua kali menunggu 429, dua kali mengulang gangguan
+# server, dan menyerah bila server meminta menunggu lebih dari lima menit.
+# Limit yang tetap kena berhenti dengan pilihan ulil — tunggu, atau pindah
+# penyedia lewat sakelar TerIntegrasi.  Tidak ada rotasi key, tidak ada
+# pindah penyedia diam-diam, dan tidak ada model cadangan untuk usulan momen.
 
-API_KEY_ENV = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-               "openrouter": ("OPENROUTER_API_KEY",)}
-DEFAULT_MODELS = {"gemini": "gemini-3.5-flash-lite",   # sama dengan translate_ai.py
-                  "openrouter": "openrouter/auto"}
-GEMINI_URL = "https://generativelanguage.googleapis.com"
-OPENROUTER_URL = "https://openrouter.ai/api/v1"
+AI_PARAMETERS = {"temperature": 0.4, "max_rate_retries": 2,
+                 "max_server_retries": 2, "max_rate_wait": 300,
+                 "app_name": "TerClipper"}
 
 
-def key_from_bashrc(names, path: str | None = None) -> str:
-    path = path or os.path.expanduser("~/.bashrc")
+def make_ai_client(reporter=None, *, resolved=None, root=None, config_path=None,
+                   transport=None, sleep=None, environ=None, bashrc=None):
+    """Klien AI bersama untuk usulan momen, dengan angka TerClipper.
+
+    ``root``/``config_path``/``transport``/``environ`` hanya pintu tes:
+    pekerjaan sungguhan membaca konfigurasi bersama di rumah Termux dan key
+    dari Termux.  Kabar menunggu lewat reporter yang sudah ada, jadi layar
+    TerClipper dan TerIntegrasi sama-sama tahu pekerjaan ini sedang menunggu
+    server, tanpa persen karangan.
+    """
+    resolved = resolved or ter_ai.resolve_provider(root=root, path=config_path)
+
+    def on_wait(kind, seconds, attempt, total, message):
+        if reporter is None:
+            return
+        nama = resolved.provider_name
+        reporter.running(
+            "AI memilih momen",
+            (f"{nama} minta menunggu {seconds:.0f} detik karena limit "
+             f"(percobaan {attempt} dari {total}). TerClipper menghormatinya "
+             "dan tidak pindah penyedia diam-diam."
+             if kind == "rate_limit" else
+             f"{nama} sedang bermasalah; mengulang dalam {seconds:.0f} detik "
+             f"(percobaan {attempt} dari {total})."),
+            indeterminate=True)
+
+    kw = dict(AI_PARAMETERS, on_wait=on_wait, log=log)
+    if transport is not None:
+        kw["transport"] = transport
+    if sleep is not None:
+        kw["sleep"] = sleep
+    if environ is not None:
+        kw["environ"] = environ
+    if bashrc is not None:
+        kw["bashrc"] = bashrc
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except OSError:
-        return ""
-    found = {}
-    for line in lines:
-        m = re.match(r"\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)=(.*)$", line)
-        if not m or m.group(1) not in names:
-            continue
-        value = m.group(2).strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        else:
-            value = value.split()[0] if value.split() else ""
-            value = value.strip("\"'")
-        if value:
-            found[m.group(1)] = value        # baris terakhir menang, seperti shell
-    for name in names:
-        if found.get(name):
-            return found[name]
-    return ""
+        return ter_ai.AiClient(resolved, **kw)
+    except ter_ai.AiError as exc:
+        # TcError cuma pembungkusnya; pesan modul tidak ditulis ulang.
+        raise TcError(str(exc)) from exc
 
 
-def api_key(provider: str) -> str:
-    names = API_KEY_ENV[provider]
-    for name in names:
-        if os.environ.get(name, "").strip():
-            return os.environ[name].strip()
-    return key_from_bashrc(names)
+def bungkus_kandidat(data) -> dict:
+    """Keluaran call_json jadi objek kandidat.
 
-
-class PermanentError(TcError):
-    def __init__(self, message, status=None):
-        super().__init__(message)
-        self.status = status
-
-
-class RateLimitError(TcError):
-    def __init__(self, message, retry_after=None):
-        super().__init__(message)
-        self.status = 429
-        self.retry_after = retry_after
-
-
-class TransientError(TcError):
-    def __init__(self, message, status=None):
-        super().__init__(message)
-        self.status = status
-
-
-@dataclass
-class HttpResponse:
-    status: int
-    headers: dict = field(default_factory=dict)
-    body: str = ""
-
-
-def urllib_transport(method, url, headers, payload, timeout) -> HttpResponse:
-    request = urllib.request.Request(
-        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers}, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return HttpResponse(response.status,
-                                {k.lower(): v for k, v in response.headers.items()},
-                                response.read().decode("utf-8", "replace"))
-    except urllib.error.HTTPError as exc:
-        return HttpResponse(exc.code,
-                            {k.lower(): v for k, v in (exc.headers or {}).items()},
-                            exc.read().decode("utf-8", "replace") if exc.fp else "")
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise TransientError(f"Jaringan bermasalah: {exc}") from exc
-
-
-def parse_retry_after(value) -> float | None:
-    if not value:
-        return None
-    value = str(value).strip()
-    if value.isdigit():
-        return float(value)
-    try:
-        when = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
-        return None
-    if when is None:
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
-
-
-def _error_detail(body: str) -> str:
-    try:
-        data = json.loads(body)
-        message = (data.get("error") or {}).get("message") or data.get("message")
-        if message:
-            return str(message)[:300]
-    except (ValueError, AttributeError):
-        pass
-    return " ".join((body or "").split())[:300]
-
-
-def raise_for_status(response: HttpResponse, provider: str, model: str) -> None:
-    status = response.status
-    if 200 <= status < 300:
-        return
-    detail = _error_detail(response.body)
-    suffix = f" Server bilang: {detail}" if detail else ""
-    name = "Gemini" if provider == "gemini" else "OpenRouter"
-    if status == 404:
-        raise PermanentError(
-            f"Model '{model}' tidak ditemukan di {name} (404). Kemungkinan "
-            "model itu sudah pensiun atau namanya salah. Ganti nama model di "
-            "Pengaturan dengan model yang masih aktif, lalu coba lagi. Video "
-            f"dan subtitle kamu tidak terpengaruh.{suffix}", status)
-    if status in (401, 403):
-        raise PermanentError(
-            f"API key {name} ditolak ({status}). Periksa key yang tersimpan "
-            "di Termux: mungkin salah salin, sudah dicabut, atau belum "
-            f"diaktifkan untuk layanan ini.{suffix}", status)
-    if status == 400:
-        raise PermanentError(
-            f"Permintaan ke {name} ditolak (400) untuk model '{model}'. Ini "
-            f"bukan gangguan sementara, jadi mengulangnya tidak menolong.{suffix}",
-            status)
-    if status == 429:
-        raise RateLimitError(f"{name} membatasi laju permintaan (429).{suffix}",
-                             parse_retry_after(response.headers.get("retry-after")))
-    if status >= 500:
-        raise TransientError(f"{name} sedang bermasalah ({status}).{suffix}", status)
-    raise PermanentError(f"{name} menolak permintaan ({status}).{suffix}", status)
-
-
-class AiClient:
-    """Satu panggilan JSON, dengan kebijakan ulang menurut jenis errornya."""
-
-    def __init__(self, provider="gemini", model="", key=None, transport=None,
-                 sleep=time.sleep, timeout=180.0, max_retries=2, reporter=None):
-        if provider not in API_KEY_ENV:
-            raise TcError(f"Penyedia AI '{provider}' tidak dikenal. "
-                          "Pilih gemini atau openrouter.")
-        self.provider = provider
-        self.model = (model or "").strip() or DEFAULT_MODELS[provider]
-        self.key = api_key(provider) if key is None else key
-        self.transport = transport or urllib_transport
-        self.sleep, self.timeout, self.max_retries = sleep, timeout, max_retries
-        self.reporter = reporter
-        self.calls = 0
-        if not self.key:
-            name = "Gemini" if provider == "gemini" else "OpenRouter"
-            raise TcError(
-                f"API key {name} belum ada di Termux, jadi AI belum bisa "
-                f"dipanggil. Simpan key-nya lewat Pengaturan (nama "
-                f"{API_KEY_ENV[provider][0]}), lalu coba lagi. Key tidak "
-                "perlu ditempel ke chat atau ke skrip.")
-
-    def _request(self, system: str, user: str) -> str:
-        self.calls += 1
-        if self.provider == "gemini":
-            base = os.environ.get("GEMINI_BASE_URL", GEMINI_URL).rstrip("/")
-            url = (f"{base}/v1beta/models/"
-                   f"{urllib.parse.quote(self.model, safe='')}:generateContent")
-            headers = {"x-goog-api-key": self.key}     # di header, bukan di URL
-            payload = {
-                "systemInstruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": {"temperature": 0.4,
-                                     "responseMimeType": "application/json",
-                                     "maxOutputTokens": 16384}}
-        else:
-            base = os.environ.get("OPENROUTER_BASE_URL", OPENROUTER_URL).rstrip("/")
-            url = f"{base}/chat/completions"
-            headers = {"Authorization": f"Bearer {self.key}",
-                       "X-Title": "TerClipper"}
-            payload = {"model": self.model, "temperature": 0.4,
-                       "messages": [{"role": "system", "content": system},
-                                    {"role": "user", "content": user}]}
-        response = self.transport("POST", url, headers, payload, self.timeout)
-        raise_for_status(response, self.provider, self.model)
-        try:
-            data = json.loads(response.body)
-        except ValueError as exc:
-            raise TransientError("Respons server bukan JSON yang utuh.") from exc
-        if self.provider == "gemini":
-            cands = data.get("candidates") or []
-            if not cands:
-                reason = (data.get("promptFeedback") or {}).get("blockReason")
-                raise TcError("Gemini tidak memberi hasil"
-                              + (f" ({reason})" if reason else "")
-                              + ". Coba lagi nanti, atau pilih OpenRouter.")
-            parts = ((cands[0].get("content") or {}).get("parts") or [])
-            return "".join(str(p.get("text", "")) for p in parts)
-        choices = data.get("choices") or []
-        if not choices:
-            raise TcError("OpenRouter tidak memberi hasil. Coba lagi nanti.")
-        return str((choices[0].get("message") or {}).get("content") or "")
-
-    def call(self, system: str, user: str, stage="AI memilih momen") -> str:
-        name = "Gemini" if self.provider == "gemini" else "OpenRouter"
-        other = "OpenRouter" if self.provider == "gemini" else "Gemini"
-        retries = 0
-        while True:
-            try:
-                if self.reporter is not None:
-                    with self.reporter.heartbeat(
-                            stage, f"Menunggu jawaban {name}. Bagian ini tidak "
-                                   "bisa diukur persennya, jadi tidak ada angka "
-                                   "yang dikarang."):
-                        return self._request(system, user)
-                return self._request(system, user)
-            except PermanentError:
-                raise
-            except RateLimitError as exc:
-                retries += 1
-                wait = max(exc.retry_after or 0.0, min(120.0, 15.0 * 2 ** (retries - 1)))
-                if retries > self.max_retries or wait > 300:
-                    raise TcError(
-                        f"{name} sedang membatasi laju (429)"
-                        + (f" dan meminta menunggu sekitar {wait:.0f} detik"
-                           if exc.retry_after else "")
-                        + f". TerClipper tidak pindah penyedia diam-diam dan "
-                          f"tidak memutar key. Tunggu sebentar lalu coba lagi, "
-                          f"atau pilih {other} sendiri di Pengaturan kalau mau "
-                          f"lanjut sekarang.") from exc
-                log(f"429 dari {name}; menunggu {wait:g} detik "
-                    f"(percobaan {retries}/{self.max_retries}).")
-                if self.reporter:
-                    self.reporter.running(stage, f"{name} minta menunggu "
-                                                 f"{wait:.0f} detik. TerClipper "
-                                                 "menghormatinya.", indeterminate=True)
-                self.sleep(wait)
-            except TransientError as exc:
-                retries += 1
-                if retries > self.max_retries:
-                    raise TcError(
-                        f"{name} tidak bisa dipakai sekarang sesudah "
-                        f"{self.max_retries} kali percobaan ulang: {exc} "
-                        f"Coba lagi nanti, atau pilih {other} sendiri di "
-                        "Pengaturan.") from exc
-                wait = 3.0 * 2 ** (retries - 1)
-                log(f"{exc} Mengulang dalam {wait:g} detik.")
-                self.sleep(wait)
-
-
-def parse_model_json(text: str) -> dict:
-    cleaned = (text or "").strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("\n", 1)[-1] if "\n" in cleaned else ""
-        cleaned = cleaned.rsplit("```", 1)[0].strip()
-    start, end = cleaned.find("{"), cleaned.rfind("}")
-    if cleaned.startswith("["):                   # model yang mengembalikan daftar
-        try:
-            data = json.loads(cleaned[cleaned.find("["):cleaned.rfind("]") + 1])
-            return {"candidates": data}
-        except ValueError:
-            pass
-    if start == -1 or end <= start:
-        raise TcError("AI tidak mengembalikan JSON yang bisa dibaca. "
-                      "Coba lagi; kalau berulang, ganti model di Pengaturan.")
-    try:
-        data = json.loads(cleaned[start:end + 1])
-    except ValueError as exc:
-        raise TcError(f"JSON dari AI rusak: {exc}. Coba lagi sekali.") from exc
+    Modul bersama mengembalikan daftar apa adanya bila model memberi daftar,
+    karena bentuk akhirnya urusan aplikasi.  Untuk TerClipper daftar itu
+    memang daftar kandidatnya, jadi ia dibungkus di sini.
+    """
     if isinstance(data, list):
         return {"candidates": data}
-    if not isinstance(data, dict):
-        raise TcError("Jawaban AI bukan objek JSON.")
-    return data
+    if isinstance(data, dict):
+        return data
+    raise TcError("AI tidak mengembalikan JSON yang bisa dibaca. "
+                  "Coba lagi; kalau berulang, periksa sakelar penyedia AI di "
+                  "TerIntegrasi.")
 
 
 # --------------------------------------------------------------------------- #
@@ -1076,8 +1018,9 @@ def fake_candidates(cues: list[Cue], duration: float, spec: dict, profile: dict,
     return raw
 
 
-def ask_ai(client: AiClient, cues: list[Cue], duration: float, spec: dict,
-           profile: dict, max_candidates: int, source_title: str) -> list[dict]:
+def ask_ai(client, cues: list[Cue], duration: float, spec: dict,
+           profile: dict, max_candidates: int, source_title: str,
+           reporter=None) -> list[dict]:
     """Subtitle bertimestamp ke AI, dipecah di batas cue bila filmnya panjang."""
     lines = [f"[{c.start:.2f}-{c.end:.2f}] {c.plain}" for c in cues if c.plain]
     chunks, current, size = [], [], 0
@@ -1105,7 +1048,22 @@ def ask_ai(client: AiClient, cues: list[Cue], duration: float, spec: dict,
                 f"terbaik dari bagian ini saja; lebih baik sedikit yang kuat "
                 f"daripada banyak yang tanggung.\n\nSUBTITLE (detik):\n"
                 + "\n".join(chunk))
-        data = parse_model_json(client.call(SYSTEM_PROMPT, user))
+        # Menunggu AI tidak bisa diukur persennya, jadi yang dikirim kabar
+        # berkala, bukan angka.  Limit yang habis, key yang ditolak, dan
+        # keluaran rusak semuanya naik sebagai TcError dengan pesan modul
+        # bersama apa adanya; tidak ada penyedia kedua yang dicoba di sini.
+        try:
+            if reporter is not None:
+                nama = client.resolved.provider_name
+                with reporter.heartbeat(
+                        "AI memilih momen",
+                        f"Menunggu jawaban {nama}. Bagian ini tidak bisa "
+                        "diukur persennya, jadi tidak ada angka yang dikarang."):
+                    data = bungkus_kandidat(client.call_json(SYSTEM_PROMPT, user))
+            else:
+                data = bungkus_kandidat(client.call_json(SYSTEM_PROMPT, user))
+        except ter_ai.AiError as exc:
+            raise TcError(str(exc)) from exc
         items = data.get("candidates") or data.get("kandidat") or []
         raw.extend(items if isinstance(items, list) else [])
     return raw
@@ -2144,6 +2102,7 @@ def run_ffmpeg_progress(command, expected_s, on_progress) -> tuple[int, str]:
 # --------------------------------------------------------------------------- #
 
 def cmd_discover(args, reporter: Reporter) -> int:
+    reporter.job_kind = "discover"
     reporter.running("Mencari hasil TermuxTube",
                      "Melihat Downloads dan folder job TermuxTube.",
                      indeterminate=True)
@@ -2162,6 +2121,7 @@ def cmd_discover(args, reporter: Reporter) -> int:
 
 
 def cmd_selftest(args, reporter: Reporter) -> int:
+    reporter.job_kind = "selftest"
     reporter.running("Memeriksa kesiapan", "Mengecek python, ffmpeg, font, dan key.",
                      indeterminate=True)
 
@@ -2175,6 +2135,11 @@ def cmd_selftest(args, reporter: Reporter) -> int:
 
     filters = ffmpeg_filters()
     font, fonts_dir = font_choice()
+    # Penyedia dan model yang benar-benar akan dipakai pekerjaan berikutnya,
+    # diselesaikan modul bersama dari sakelar TerIntegrasi.  Layar
+    # Pengaturan menampilkan ini; ia tidak memilih dan tidak menyimpan
+    # pilihan kedua.
+    ai = ter_ai.resolve_provider()
     payload = {
         "version": TC_VERSION,
         "python": sys.version.split()[0],
@@ -2187,19 +2152,29 @@ def cmd_selftest(args, reporter: Reporter) -> int:
         "montserrat": font == "Montserrat",
         "am": bool(find_am()),
         # Ada/tidaknya saja.  Nilai key tidak pernah keluar dari sini.
-        "gemini_key": bool(api_key("gemini")),
-        "openrouter_key": bool(api_key("openrouter")),
+        "gemini_key": ter_ai.key_present("gemini"),
+        "openrouter_key": ter_ai.key_present("openrouter"),
+        "key_present": {nama: ter_ai.key_present(nama)
+                        for nama in ter_ai.PROVIDERS},
         "jobs_dir": jobs_root(),
         "presets": sorted(PRESETS), "profiles": sorted(PROFILES),
-        # Nama model bawaan hanya hidup di skrip ini; layar menampilkannya
-        # dari sini, bukan dari salinan di Kotlin.
-        "default_models": dict(DEFAULT_MODELS),
+        # Bukan daftar model bawaan karangan sendiri: penyedia aktif, model
+        # aktif, dari mana asalnya, dan versi modul bersama yang terbaca.
+        "ai": ai.as_dict(),
+        "ter_ai_path": getattr(ter_ai, "__file__", ""),
     }
     missing = [n for n, ok in (("ffmpeg", payload["ffmpeg"]),
                                ("ffprobe", payload["ffprobe"]),
                                ("libass", payload["libass"])) if not ok]
-    message = ("Siap. " + ("Key Gemini ada." if payload["gemini_key"] else
-                           "Key Gemini belum ada, jadi analisis AI belum bisa jalan.")
+    key_aktif = payload["key_present"].get(ai.provider, False)
+    message = ("Siap. " + (f"Penyedia AI bersama: {ai.provider_name} "
+                           f"({ai.model}), key-nya ada."
+                           if key_aktif else
+                           f"Penyedia AI bersama: {ai.provider_name} "
+                           f"({ai.model}), tetapi key-nya belum ada di "
+                           "Termux, jadi analisis AI belum bisa jalan. "
+                           "Simpan key itu, atau pindah penyedia lewat "
+                           "sakelar TerIntegrasi.")
                if not missing else
                "Belum siap: " + ", ".join(missing) +
                " tidak ditemukan. Pasang di Termux dengan pkg install ffmpeg.")
@@ -2208,11 +2183,13 @@ def cmd_selftest(args, reporter: Reporter) -> int:
 
 
 def cmd_analyze(args, reporter: Reporter) -> int:
+    reporter.job_kind = "analysis"
     spec = preset_spec(args.preset, args.x_aspect)
     profile = profile_spec(args.profile)
     reporter.running("Membaca subtitle", "Mencari video dan subtitle-nya.",
                      indeterminate=True)
     source = resolve_source(args.folder, args.video, args.subtitle)
+    reporter.title = source.get("title") or ""
     cues = read_subtitle(source["subtitle"])
     if len(cues) < 3:
         raise TcError("Subtitlenya hampir kosong, jadi tidak ada momen yang "
@@ -2237,16 +2214,26 @@ def cmd_analyze(args, reporter: Reporter) -> int:
         raw = fake_candidates(cues, duration, spec, profile, args.max_candidates)
         provider, model = "fake", "deterministik"
     else:
-        client = AiClient(args.provider, args.model, reporter=reporter)
+        if args.provider or args.model:
+            # Pemanggilan manual lama tetap jalan, tetapi argumennya tidak
+            # lagi menentukan apa pun dan itu dikatakan, bukan disembunyikan.
+            pesan = ("Argumen --provider/--model lama diabaikan: penyedia dan "
+                     "model sekarang datang dari sakelar bersama di "
+                     "TerIntegrasi, supaya tidak ada pilihan kedua yang "
+                     "diam-diam menang.")
+            log(pesan)
+            warnings.append(pesan)
+        client = make_ai_client(reporter)
         provider, model = client.provider, client.model
         reporter.running("AI memilih momen",
                          f"{len(cues)} cue subtitle dikirim ke "
-                         f"{'Gemini' if provider == 'gemini' else 'OpenRouter'} "
+                         f"{client.resolved.provider_name} ({model}) "
                          f"dengan profil {profile['label']}. Menunggu jawaban; "
                          "bagian ini tidak punya persen yang jujur.",
                          indeterminate=True)
         raw = ask_ai(client, cues, duration, spec, profile,
-                     args.max_candidates, source["title"])
+                     args.max_candidates, source["title"], reporter=reporter)
+        model = client.active_model
     reporter.running("Memeriksa kandidat",
                      "Menempelkan waktu ke batas ucapan dan membuang yang rusak.",
                      indeterminate=True)
@@ -2489,12 +2476,14 @@ def write_clip_metadata(base_path, cand, source, spec, profile_name, media,
 
 
 def cmd_render(args, reporter: Reporter) -> int:
+    reporter.job_kind = "render"
     folder = job_dir(args.job_id)
     state = read_json(os.path.join(folder, "candidates.json"))
     if not state:
         raise TcError("Hasil analisis untuk job ini belum ada, jadi belum ada "
                       "kandidat untuk dirender. Jalankan analisisnya dulu.")
     source = state["source"]
+    reporter.title = source.get("title") or ""
     duration = float(state.get("source_duration_s") or 0) or probe(source["video"])["duration"]
     profile_name = args.profile or state.get("profile") or "film"
     profile = profile_spec(profile_name)
@@ -2746,7 +2735,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--preset", default="tiktok")
     p.add_argument("--x-aspect", default="16:9")
     p.add_argument("--profile", default="film")
-    p.add_argument("--provider", default="gemini")
+    # Diterima supaya pemanggilan manual lama tidak patah, lalu diabaikan
+    # dengan pesan: konfigurasi bersama TerIntegrasi sumber kebenarannya.
+    p.add_argument("--provider", default="")
     p.add_argument("--model", default="")
     p.add_argument("--max-candidates", type=int, default=8)
     p.add_argument("--fake-ai", action="store_true",
@@ -2775,7 +2766,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    reporter = Reporter(args.job_id)
+    reporter = Reporter(args.job_id, job_kind=JOB_KINDS.get(args.command, ""))
     stages = {"discover": "Mencari hasil TermuxTube", "analyze": "AI memilih momen",
               "render": "Merender klip", "selftest": "Memeriksa kesiapan"}
     try:

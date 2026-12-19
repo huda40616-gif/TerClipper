@@ -54,7 +54,7 @@ object TermuxRunner {
 
   /** Versi paket skrip yang dibawa aplikasi ini. Deploy menulisnya ke
    *  ~/terclipper/.terclipper-scripts-version dan menolak menimpa yang lebih baru. */
-  const val SCRIPTS_VERSION = "1.2.0"
+  const val SCRIPTS_VERSION = "1.3.0"
   const val SCRIPTS_DIR = "terclipper" // relatif terhadap rumah Termux
 
   const val ALLOW_EXTERNAL_CMD =
@@ -101,6 +101,17 @@ object TermuxRunner {
 
   fun openTermux(context: Context): Boolean = try {
     val i = context.packageManager.getLaunchIntentForPackage(TERMUX_PACKAGE) ?: return false
+    context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+  } catch (_: Exception) { false }
+
+  /** TerIntegrasi memegang sakelar penyedia AI bersama; TerClipper hanya
+   *  mengantar ke sana. Paketnya disebut di <queries> manifest supaya
+   *  Android 11+ tidak menyembunyikannya. */
+  const val TERINTEGRASI_PACKAGE = "id.ulil.terintegrasi"
+
+  fun openTerIntegrasi(context: Context): Boolean = try {
+    val i = context.packageManager.getLaunchIntentForPackage(TERINTEGRASI_PACKAGE)
+      ?: return false
     context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
   } catch (_: Exception) { false }
 
@@ -158,7 +169,8 @@ object TermuxRunner {
   }
 
   /**
-   * Sebarkan semua skrip dari assets/scripts/ ke ~/terclipper/.
+   * Sebarkan semua skrip dari assets/scripts/ ke ~/terclipper/, lalu modul
+   * bersama ter_ai.py ke ~/.ter-family/ (lihat [deploySharedModule]).
    *
    * Polanya sama seperti TermuxTube: periksa versi dulu sebelum satu berkas
    * pun diubah, tolak seluruh deploy kalau skrip di tablet lebih baru,
@@ -177,10 +189,10 @@ object TermuxRunner {
         "deploy assets/scripts/* -> ~/terclipper/",
       )
     }
-    if (names.isEmpty() || "tc_main.py" !in names) {
+    if (names.isEmpty() || "tc_main.py" !in names || "ter_ai.py" !in names) {
       return Launch.Fail(
         "Skrip Belum Ada di APK Ini",
-        "APK ini belum membawa tc_main.py" +
+        "APK ini belum membawa tc_main.py beserta modul bersama ter_ai.py" +
           (if (names.isEmpty()) " (assets/scripts/ kosong)" else " (isinya: ${names.joinToString(", ")})") +
           ". Ini build yang belum lengkap; pakai APK finalnya.",
         "deploy assets/scripts/* -> ~/terclipper/",
@@ -212,7 +224,9 @@ object TermuxRunner {
       successTitle = "Sebarkan Skrip $SCRIPTS_VERSION Terkirim",
       successMessage = "Termux memeriksa versi yang sudah ada dulu. Skrip tablet yang lebih baru " +
         "tidak akan ditimpa, berkas lama dicadangkan dengan stempel waktu, dan hasilnya tampil " +
-        "di terminal Termux. Sesudah itu tekan Cek Kesiapan untuk memastikan.",
+        "di terminal Termux. Modul bersama keluarga Ter ikut disebarkan ke ~/.ter-family/, " +
+        "kecuali tablet sudah punya yang lebih baru dari aplikasi lain. Sesudah itu tekan " +
+        "Cek Kesiapan untuk memastikan.",
       preview = "deploy ${names.joinToString(", ")} -> ~/terclipper/",
       jobId = null,
     )
@@ -242,6 +256,16 @@ object TermuxRunner {
     if [ -f "§VERSION_FILE" ]; then
       CURRENT="§(tr -d ' \t\r\n' < "§VERSION_FILE")"
     fi
+    FAM_DIR="§HOME/.ter-family"
+    module_version() {
+      [ -f "§1" ] || return 0
+      sed -n 's/^TER_AI_VERSION = "\([0-9][0-9A-Za-z.\-]*\)".*/\1/p' "§1" | head -n 1
+    }
+    # Versi modul bersama yang sudah ada dibaca sebelum satu berkas pun
+    # diubah, persis kontraknya. Aplikasi yang lebih tua tidak boleh
+    # memundurkan fondasi bersama, dan keputusannya tidak boleh bergantung
+    # pada keadaan sesudah deploy ini sendiri mulai menulis.
+    FAM_OLD="§(module_version "§FAM_DIR/ter_ai.py")"
     if [ -n "§CURRENT" ] && version_gt "§CURRENT" "§TC_NEW_VERSION"; then
       echo "[TOLAK] Skrip TerClipper di tablet versi §CURRENT, lebih baru daripada §TC_NEW_VERSION dari aplikasi ini."
       REFUSED=1
@@ -290,7 +314,42 @@ object TermuxRunner {
     """,
   )
 
-  private fun deployEpilogue(count: Int) = shell(
+  /**
+   * Sebarkan modul bersama ke ~/.ter-family/, tanpa memundurkannya.
+   *
+   * Tiap aplikasi keluarga Ter membawa salinan ter_ai.py yang sama persis,
+   * jadi tablet bisa saja sudah punya yang lebih baru dari aplikasi lain.
+   * Deploy yang lebih tua melewati modulnya dengan pesan yang jelas, bukan
+   * menimpanya dan bukan menggagalkan deploy skrip TerClipper sendiri. Yang
+   * lebih tua atau sama dicadangkan ke ~/.ter-family/backup-<stempel>/ dulu,
+   * ditulis ke berkas sementara, baru dipindahkan. Salinan di
+   * ~/terclipper/ tetap ada sebagai jaring pengaman, dan tc_main.py mencari
+   * ~/.ter-family/ lebih dulu.
+   */
+  private fun deploySharedModule() = shell(
+    """
+    echo ""
+    echo "Modul bersama keluarga Ter (~/.ter-family/ter_ai.py)..."
+    mkdir -p "§FAM_DIR"
+    FAM_NEW="§(module_version "§TC_DIR/ter_ai.py")"
+    if [ -z "§FAM_NEW" ]; then
+      echo "[GAGAL] ter_ai.py dari aplikasi ini tidak menyatakan versinya, jadi modul bersama tidak diubah."
+      FAILED=1
+    elif [ -n "§FAM_OLD" ] && version_gt "§FAM_OLD" "§FAM_NEW"; then
+      echo "[LEWATI] Modul bersama di tablet versi §FAM_OLD, lebih baru daripada §FAM_NEW dari aplikasi ini. Tidak ditimpa."
+    else
+      if [ -f "§FAM_DIR/ter_ai.py" ]; then
+        mkdir -p "§FAM_DIR/backup-§STAMP"
+        cp -p "§FAM_DIR/ter_ai.py" "§FAM_DIR/backup-§STAMP/ter_ai.py"
+      fi
+      cp "§TC_DIR/ter_ai.py" "§FAM_DIR/ter_ai.py.tmp.§§"
+      mv "§FAM_DIR/ter_ai.py.tmp.§§" "§FAM_DIR/ter_ai.py"
+      echo "[OK] ~/.ter-family/ter_ai.py versi §FAM_NEW"
+    fi
+    """,
+  )
+
+  private fun deployEpilogue(count: Int): String = deploySharedModule() + "\n" + shell(
     """
     echo ""
     if [ -d "§BACKUP_DIR" ]; then echo "Cadangan berkas lama ada di §BACKUP_DIR"; fi

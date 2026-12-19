@@ -503,13 +503,19 @@ class BroadcastPayloadTest(unittest.TestCase):
                 {"clips": [{"path": "/x/a.mp4", "duration_s": float("nan")}]})
         self.assertIsNone(json.loads(record["payload_json"])["clips"][0]["duration_s"])
 
-    def test_selftest_menyebut_model_bawaan_dari_satu_tempat(self):
+    def test_selftest_menyebut_penyedia_bersama_dari_modulnya(self):
         args = tc.build_parser().parse_args(["selftest", "--job-id", "j"])
         buf = io.StringIO()
         with redirect_stdout(buf):
             tc.cmd_selftest(args, tc.Reporter("j", am_path=""))
         payload = json.loads(json.loads(buf.getvalue().splitlines()[-1])["payload_json"])
-        self.assertEqual(payload["default_models"], tc.DEFAULT_MODELS)
+        # Sejak v1.3.0 yang dilaporkan penyedia bersama yang diselesaikan
+        # modulnya, bukan daftar model bawaan karangan TerClipper.
+        self.assertNotIn("default_models", payload)
+        self.assertEqual(payload["ai"], tc.ter_ai.resolve_provider().as_dict())
+        self.assertEqual(set(payload["key_present"]), set(tc.ter_ai.PROVIDERS))
+        self.assertTrue(all(isinstance(v, bool)
+                            for v in payload["key_present"].values()))
         self.assertEqual(payload["version"], tc.TC_VERSION)
 
 
