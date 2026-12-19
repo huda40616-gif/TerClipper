@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Izin resmi Termux untuk menjalankan skrip. TerClipper sendiri tidak
+         pernah menyentuh jaringan: yang memanggil AI adalah skrip di Termux,
+         dan API key tinggal di Termux. Karena itu tidak ada izin INTERNET. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
+    <!-- Hanya untuk membuka/membagikan klip hasil dan menampilkan sampulnya lewat MediaStore.
+         Tanpa izin ini pun aplikasi tetap jalan; tombol salin path tetap ada. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <queries>
+        <package android:name="com.termux" />
+        <package android:name="com.termux.api" />
+        <intent>
+            <action android:name="com.termux.RUN_COMMAND" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="video/*" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.TerClipper">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.TerClipper"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!--
+              Kontrak masuk dari TermuxTube (tombol di sana belum ada; sisi
+              penerima ini yang lebih dulu siap). Semua extra opsional:
+                folder   String, path folder hasil TermuxTube
+                video    String, path berkas video
+                subtitle String, path berkas subtitle bertimestamp
+                title    String, judul untuk ditampilkan
+              Contoh dan aturan lengkapnya di README-ANDROID.md.
+            -->
+            <intent-filter>
+                <action android:name="com.ulil.terclipper.OPEN_RESULT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- Bagikan video dari aplikasi lain, atau buka video dengan TerClipper.
+                 URI-nya diterjemahkan ke path filesystem sebisa mungkin; kalau
+                 tidak bisa, aplikasi bilang terus terang dan meminta path manual,
+                 karena Termux tidak bisa membaca content:// URI. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Kabar status dari skrip Termux. Didaftarkan di manifest supaya tetap
+          sampai saat aplikasi di latar atau prosesnya sudah dimatikan Android,
+          selama skrip mengirimnya dengan paket tujuan yang jelas
+          (am broadcast -p com.ulil.terclipper ...). MainActivity juga mendaftarkan
+          penerima dinamis RECEIVER_EXPORTED untuk broadcast implisit; kabar yang
+          datang dua kali disaring di JobStatusHandler, jadi tidak dobel.
+          exported=true itu wajib: pengirimnya proses Termux, aplikasi lain.
+        -->
+        <receiver
+            android:name=".JobStatusReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.ulil.terclipper.JOB_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Hasil akhir RUN_COMMAND lewat pending intent; exported=false cukup
+             karena pending intent dikirim atas nama aplikasi ini sendiri. -->
+        <receiver
+            android:name=".TermuxResultReceiver"
+            android:exported="false" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.ulil.terclipper.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

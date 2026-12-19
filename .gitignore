@@ -1,0 +1,37 @@
+# Hasil build Gradle/Android
+.gradle/
+.kotlin/
+build/
+app/build/
+out/
+
+# Mesin masing-masing
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Kunci dan rahasia — jangan pernah naik ke repo
+*.keystore
+*.jks
+keystore.properties
+.env
+.env.*
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+
+# Berkas media hasil uji yang besar
+*.mp4
+*.mkv
+*.webm
+*.apk
+*.aab
+# APK yang memang mau dirilis pemilik lewat halaman GitHub tetap boleh masuk
+!releases/*.apk
+
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

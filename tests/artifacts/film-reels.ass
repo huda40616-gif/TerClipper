@@ -1,0 +1,44 @@
+[Script Info]
+ScriptType: v4.00+
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+PlayResX: 1080
+PlayResY: 1920
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,DejaVu Sans,76,&H00FFFFFF,&H000000FF,&H00000000,&H40000000,-1,0,0,0,100,100,0,0,1,6.8,2.3,2,54,173,0,1
+Style: Title,DejaVu Sans,64,&H00FFFFFF,&H000000FF,&H00000000,&H40000000,-1,0,0,0,100,100,0,0,1,5.8,2,8,54,173,0,1
+Style: Credit,DejaVu Sans,29,&H00E8E8E8,&H000000FF,&H73000000,&H40000000,0,0,0,0,100,100,0,0,3,5.2,0,7,54,173,0,1
+Style: Watermark,DejaVu Sans,29,&H59FFFFFF,&H000000FF,&H59000000,&H40000000,-1,0,0,0,100,100,0,0,1,1.5,0,9,54,173,0,1
+Style: Question,DejaVu Sans,55,&H00FFFFFF,&H000000FF,&H59000000,&H40000000,-1,0,0,0,100,100,0,0,3,11.0,0,5,54,173,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 2,0:00:00.00,0:00:35.00,Title,,0,0,0,,{\an8\pos(459,317)}Akhirnya Pulang Ke Rumah
+Dialogue: 2,0:00:00.00,0:00:35.00,Credit,,0,0,0,,{\an7\pos(54,490)}Sumber: Film Uji Pulang
+Dialogue: 2,0:00:00.00,0:00:35.00,Watermark,,0,0,0,,{\an9\pos(896,490)}ulil
+Dialogue: 1,0:00:00.00,0:00:01.64,Caption,,0,0,0,,{\an2\pos(459,1517)}Alhamdulillah kita akhirnya sampai
+Dialogue: 1,0:00:01.68,0:00:02.80,Caption,,0,0,0,,{\an2\pos(459,1517)}di rumah {\c&H0000FFFF}keluarga{\c&H00FFFFFF} ini
+Dialogue: 1,0:00:03.20,0:00:04.22,Caption,,0,0,0,,{\an2\pos(459,1517)}Ibu menunggu {\c&H0000FFFF}sejak{\c&H00FFFFFF}
+Dialogue: 1,0:00:04.26,0:00:05.04,Caption,,0,0,0,,{\an2\pos(459,1517)}pagi di depan
+Dialogue: 1,0:00:05.08,0:00:06.00,Caption,,0,0,0,,{\an2\pos(459,1517)}pintu yang sama
+Dialogue: 1,0:00:06.40,0:00:07.83,Caption,,0,0,0,,{\an2\pos(459,1517)}{\c&H0000FFFF}Keberanian{\c&H00FFFFFF} itu bukan tidak
+Dialogue: 1,0:00:07.87,0:00:09.20,Caption,,0,0,0,,{\an2\pos(459,1517)}{\c&H0000FFFF}takut{\c&H00FFFFFF} sama sekali kawan
+Dialogue: 1,0:00:09.60,0:00:11.35,Caption,,0,0,0,,{\an2\pos(459,1517)}{\c&H0000FFFF}Keberanian{\c&H00FFFFFF} artinya tetap melangkah
+Dialogue: 1,0:00:11.39,0:00:12.40,Caption,,0,0,0,,{\an2\pos(459,1517)}walau hati gemetar
+Dialogue: 1,0:00:12.90,0:00:14.01,Caption,,0,0,0,,{\an2\pos(459,1517)}Dulu ayah selalu bilang
+Dialogue: 1,0:00:14.05,0:00:15.70,Caption,,0,0,0,,{\an2\pos(459,1517)}jangan tinggalkan saudaramu sendiri
+Dialogue: 1,0:00:16.10,0:00:17.08,Caption,,0,0,0,,{\an2\pos(459,1517)}Kata kata itu terus
+Dialogue: 1,0:00:17.12,0:00:18.90,Caption,,0,0,0,,{\an2\pos(459,1517)}terngiang sepanjang perjalanan pulang
+Dialogue: 1,0:00:19.30,0:00:20.71,Caption,,0,0,0,,{\an2\pos(459,1517)}Kota ini berubah banyak
+Dialogue: 1,0:00:20.75,0:00:22.10,Caption,,0,0,0,,{\an2\pos(459,1517)}{\c&H0000FFFF}sejak{\c&H00FFFFFF} kita pergi dulu
+Dialogue: 1,0:00:22.50,0:00:23.77,Caption,,0,0,0,,{\an2\pos(459,1517)}Tetapi bau roti di
+Dialogue: 1,0:00:23.81,0:00:25.30,Caption,,0,0,0,,{\an2\pos(459,1517)}ujung gang masih sama
+Dialogue: 1,0:00:25.80,0:00:26.96,Caption,,0,0,0,,{\an2\pos(459,1517)}Aku {\c&H0000FFFF}takut{\c&H00FFFFFF} mereka sudah
+Dialogue: 1,0:00:27.00,0:00:28.60,Caption,,0,0,0,,{\an2\pos(459,1517)}tidak mengenaliku lagi sekarang
+Dialogue: 1,0:00:29.00,0:00:30.56,Caption,,0,0,0,,{\an2\pos(459,1517)}Ternyata ibu langsung memelukku
+Dialogue: 1,0:00:30.60,0:00:31.80,Caption,,0,0,0,,{\an2\pos(459,1517)}tanpa bertanya apa pun
+Dialogue: 1,0:00:32.20,0:00:33.75,Caption,,0,0,0,,{\an2\pos(459,1517)}{\c&H0000FFFF}Keluarga{\c&H00FFFFFF} memang tidak menghitung
+Dialogue: 1,0:00:33.79,0:00:35.00,Caption,,0,0,0,,{\an2\pos(459,1517)}berapa lama kita hilang
+Dialogue: 3,0:00:33.00,0:00:35.00,Question,,0,0,0,,{\an5\pos(459,1152)}Bagian mana yang paling kena buatmu?
