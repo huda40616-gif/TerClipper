@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# terclipper-scripts-version: 1.1.0
+# terclipper-scripts-version: 1.2.0
 """TerClipper: potong klip pendek dari video ber-subtitle bertimestamp.
 
 Berjalan di Termux, dipanggil aplikasi Android lewat RUN_COMMAND.  Stdlib
@@ -72,7 +72,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-TC_VERSION = "1.1.0"
+TC_VERSION = "1.2.0"
 ACTION = "com.ulil.terclipper.JOB_STATUS"
 PACKAGE = "com.ulil.terclipper"
 TERMUX_AM = "/data/data/com.termux/files/usr/bin/am"

@@ -34,7 +34,6 @@ data class JobEvent(
   val payloadJson: String,
   val receivedAt: Long,
 ) {
-  val knownPercent: Int? get() = percent.takeIf { it >= 0 }?.coerceIn(0, 100)
   val isError: Boolean get() = state == "error" || state == "failed"
   /** Kunci saring dobel: kabar yang sama persis dari dua penerima cukup sekali. */
   val dedupeKey: String get() = "$jobId|$state|$stage|$percent|$message|${payloadJson.hashCode()}"
@@ -406,6 +405,67 @@ data class Source(
       video.isNotBlank() -> video.substringAfterLast('/')
       else -> ""
     }
+}
+
+/**
+ * Riwayat pekerjaan yang berakhir, untuk persen keberhasilan yang jujur.
+ *
+ * Rumusnya rumus bersama keluarga Ter: pekerjaan selesai dibagi pekerjaan
+ * berakhir yang tercatat (selesai + gagal), dikali 100. Pekerjaan yang
+ * masih berjalan tidak masuk penyebut, dan satu job_id dihitung sekali
+ * dengan keadaan terakhirnya — analisis yang berhasil lalu rendernya gagal
+ * dengan job yang sama berakhir sebagai satu pekerjaan gagal, bukan satu
+ * berhasil plus satu gagal. Bila penyebutnya nol, [percent] null dan layar
+ * menulis "belum ada data", bukan 0%.
+ *
+ * Yang dicatat hanya kabar sungguhan dari Termux (broadcast skrip dan jaring
+ * pengaman pending intent), bukan status lokal "perintah terkirim" atau
+ * penanda berhenti yang ditekan pengguna karena kabarnya lama tidak datang —
+ * dua-duanya bukan bukti pekerjaannya berakhir bagaimana. Render yang
+ * selesai tanpa satu klip pun jadi dihitung gagal, walaupun state-nya
+ * "done"; render yang selesai sebagian dihitung selesai, dan klip gagalnya
+ * tetap tampil apa adanya di layar Hasil.
+ */
+data class JobHistory(val outcomes: Map<String, Boolean> = emptyMap()) {
+  val done: Int get() = outcomes.values.count { it }
+  val failed: Int get() = outcomes.values.count { !it }
+  val total: Int get() = outcomes.size
+  /** Null bila belum ada pekerjaan berakhir yang tercatat. */
+  val percent: Int? get() = if (total == 0) null else (done * 100.0 / total).roundToInt()
+  val fraction: String get() = "$done dari $total pekerjaan"
+
+  /** Keadaan terakhir job ini menimpa yang lama; job tanpa id tidak dicatat. */
+  fun record(jobId: String, success: Boolean): JobHistory =
+    if (jobId.isBlank()) this else JobHistory(outcomes + (jobId to success))
+
+  fun encode(): String =
+    Json.stringify(outcomes.mapValues { if (it.value) "selesai" else "gagal" })
+
+  companion object {
+    fun decode(json: String): JobHistory = JobHistory(
+      Json.parseObject(json).mapNotNull { (k, v) ->
+        when (v) {
+          "selesai" -> k to true
+          "gagal" -> k to false
+          else -> null
+        }
+      }.toMap(),
+    )
+
+    /**
+     * True = selesai, false = gagal, null = bukan kabar akhir (masih jalan,
+     * atau state yang tidak dikenal), jadi tidak dicatat sama sekali.
+     */
+    fun outcomeOf(e: JobEvent): Boolean? = when (e.state) {
+      "discovered", "candidates", "selftest" -> true
+      "done" -> {
+        val d = Payloads.done(e.payloadJson)
+        !(d.clips.isEmpty() && d.failures.isNotEmpty())
+      }
+      "error", "failed" -> false
+      else -> null
+    }
+  }
 }
 
 /**

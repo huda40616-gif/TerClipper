@@ -24,6 +24,16 @@ keystore.properties
 __pycache__/
 *.pyc
 
+# Artefak uji yang dibuat ulang oleh tests/e2e_render.py. Angkanya yang
+# penting sudah tertulis di README, jadi berkas antaranya tidak terlacak.
+tests/artifacts/
+
+# Paket rilis dan tangkapan alat
+*.zip
+*.hprof
+captures/
+.cxx/
+
 # Berkas media hasil uji yang besar
 *.mp4
 *.mkv

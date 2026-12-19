@@ -17,13 +17,13 @@ tinggal di satu tempat, yaitu Termux, persis seperti TermuxTube. Aplikasi ini
 tidak punya izin internet, tidak pernah meminta API key, dan tidak menyimpan
 key apa pun.
 
-- Paket `com.ulil.terclipper`, versi 1.1.0 (versionCode 2), Android 7.0 ke atas (minSdk 24)
-- Ikonnya sama seperti TermuxTube, sesuai permintaan ulil
+- Paket `com.ulil.terclipper`, versi 1.2.0 (versionCode 3), Android 7.0 ke atas (minSdk 24)
+- Ikon dan rupanya sistem desain bersama keluarga Ter; pembeda TerClipper cuma gunting kecil di sudut ikonnya
 - Aplikasi terpisah dari TermuxTube supaya tiap aplikasi punya peran sendiri dan update-nya mudah
 
 ## Cara pasang
 
-1. Pasang `TerClipper-v1.1.0-debug.apk`. Kalau Android bertanya soal memasang
+1. Pasang `TerClipper-v1.2.0-debug.apk`. Tanda tangannya sama dengan v1.1.0, jadi ia menimpa yang sudah terpasang tanpa uninstall. Kalau Android bertanya soal memasang
    aplikasi dari luar Play Store, izinkan untuk berkas ini saja.
 2. Buka TerClipper. Di Beranda ada bagian kesiapan Termux. Tekan **Minta Izin
    RUN_COMMAND** kalau izinnya belum aktif.
@@ -136,6 +136,53 @@ bukan pekerjaan sepuluh detik, dan itu normal.
   Buka untuk `video/*`. Kalau aplikasi lain hanya memberi URI `content://`
   tanpa path sungguhan, TerClipper bilang terus terang dan mengarahkanmu ke
   isian path manual, bukan tombol palsu.
+
+## Apa yang berubah di v1.2.0
+
+Rupa dan kerapian, bukan fitur baru besar. Perilaku klipnya tidak berubah:
+kontrak broadcast `JOB_STATUS`, intent `OPEN_RESULT`, checkpoint, dan metadata
+artinya sama persis, dan skrip Termux-nya hanya berganti nomor versi — dua
+baris, tidak lebih. Nomor itu harus naik bersama versi aplikasi karena tes
+penjaga duplikat memang mengikatnya, tetapi tanda tangan checkpoint punya
+nomornya sendiri sejak v1.1.0, jadi update ini tidak merender ulang apa pun.
+Skrip 1.1.0 yang sudah ada di tablet juga tetap bisa dipakai; menyebarkan
+ulang hanya menyamakan nomor versinya.
+
+- **Sistem desain bersama keluarga Ter.** Latar hijau sangat gelap `#07130E`
+  dengan cahaya hijau lembut, kartu kaca, satu gradasi limau-toska untuk
+  pilihan aktif, tombol utama, cincin persen, dan navigasi aktif. Warna dan
+  bentuknya persis sama di semua aplikasi Ter, satu sumbernya di
+  `TerDesign.kt`. Ikonnya sekarang vektor XML murni — T bergradasi di dalam
+  cincin toska, gunting kecil sebagai pembeda — jadi tidak ada lagi PNG atau
+  JPG ikon biner yang tertinggal di luar repo.
+- **Tata letak tablet, bukan HP yang ditarik.** Di landscape Tab A9+ ada rel
+  navigasi kiri dan isi dua kolom: kesiapan berdampingan dengan sumber, bentuk
+  klip berdampingan dengan AI, dan daftar momen di kiri dengan rincian
+  kandidat yang sedang dibuka di kanan. Di portrait navigasinya mengambang di
+  bawah seperti gambar acuan, dan rincian membuka persis di bawah barisnya.
+  Target sentuh minimal 56dp, teks isi minimal 16sp.
+- **Layar tidak lagi gulungan panjang.** Pilihan pendek jadi pil tersegmentasi
+  dengan keterangan pilihan aktifnya saja, hasil cek kesiapan dan catatan
+  caption di balik ketukan, path dan metadata klip juga. Tidak ada keterangan
+  yang dibuang; ia hanya menunggu diminta.
+- **Cincin yang jujur.** Beranda menunjukkan persen keberhasilan pekerjaan
+  Termux yang benar berakhir, lengkap dengan pecahannya ("7 dari 8
+  pekerjaan"). Satu job dihitung sekali dengan keadaan terakhirnya, yang
+  masih berjalan tidak masuk hitungan, dan render yang selesai tanpa satu
+  klip pun jadi dihitung gagal. Riwayatnya mulai dicatat di versi ini, jadi
+  sebelum ada data cincinnya redup dan menulis "belum ada data" — bukan 0%.
+  Saat render, cincin antrean hanya muncul sesudah persen ffmpeg sungguhan
+  datang.
+- **Repo dibersihkan.** Artefak uji ujung ke ujung yang dibuat ulang oleh
+  `tests/e2e_render.py` tidak lagi terlacak, kode mati yang terbukti tidak
+  dipakai dibuang, dan `.gitignore` menjaga sampah yang sama tidak kembali.
+  Penghapusan itu lewat commit biasa, jadi bisa dibalik kapan pun; riwayat,
+  branch, dan berkas rilis tidak disentuh. Keystore memang tidak pernah ada
+  di repo ini.
+
+Satu tombol kecil yang baru kelihatan: **Buka Termux** di bagian kesiapan.
+Fungsinya sudah ada di kode sejak lama tetapi tidak pernah dipasang ke layar,
+dan ia berguna persis sesudah menyalin perintah allow-external-apps.
 
 ## Apa yang berubah di v1.1.0
 
@@ -280,33 +327,35 @@ APK diunggah pemilik repo sendiri lewat **Add file → Upload files** ke folder
 [`releases/`](releases/), karena jalur GitHub yang dipakai agen hanya bisa
 mengirim berkas teks UTF-8. Bukan soal izin, jalurnya memang teks saja.
 
-APK v1.1.0: `TerClipper-v1.1.0-debug.apk`, 3.257.111 byte, SHA-256
-`bde548762ac3f8e2efe53d03c49329b6b8e135de7bd931b294d4a7314c15b674`. Sertifikat
+APK v1.2.0: `TerClipper-v1.2.0-debug.apk`, 2.759.805 byte, SHA-256
+`c3475b1466297d159ff5a09941da089613f8a6a33cc8810f4c643c843711b5d9`. Sertifikat
 penandatangannya `CN=TerClipper Debug, OU=Ulil, O=Ulil, C=ID` dengan sidik jari
 SHA-256 `82b32bd39ad6dd0f157161fea8473e7a1a199a83af4159ea3c5d8292bf4a475b`, sama
-persis dengan v1.0.0 yang diperiksa ulang dengan `apksigner`, jadi APK ini bisa
-menimpa yang sudah terpasang tanpa uninstall dulu.
+persis dengan v1.1.0 dan v1.0.0 yang diperiksa ulang dengan `apksigner`, jadi
+APK ini bisa menimpa yang sudah terpasang tanpa uninstall dulu. Ukurannya turun
+karena ikonnya sekarang vektor, bukan sepuluh PNG dan satu JPG.
 Keystore debug-nya milik TerClipper sendiri, bukan punya TermuxTube, supaya
 versi berikutnya bisa menimpa yang sudah terpasang. Keystore itu sendiri tidak
 pernah naik ke repo.
 
-Berkas biner yang **tidak** ikut naik ke GitHub, dan karena itu repo ini belum
-bisa di-build apa adanya dari hasil clone:
+Berkas biner yang **tidak** ikut naik ke GitHub:
 
-- `app/src/main/res/mipmap-*/ic_launcher.png` dan `ic_launcher_round.png`
-  (sepuluh PNG ikon, mdpi sampai xxxhdpi)
-- `app/src/main/res/drawable/ic_termuxtube_fg_1797632127422.jpg` (gambar depan
-  ikon adaptif; XML vektor dan layer-nya ikut naik, tetapi XML itu menunjuk ke
-  JPG ini)
 - `gradle/wrapper/gradle-wrapper.jar` (Gradle bisa membuatkannya lagi dengan
   `gradle wrapper`)
-- `debug.keystore` (sengaja, ini kunci penandatanganan)
-- `tests/artifacts/*.jpg` (gambar frame dan sampul hasil uji; berkas `.ass` dan
-  ringkasan JSON-nya ikut naik karena teks)
+- `debug.keystore` (sengaja, ini kunci penandatanganan; ia tidak pernah ada di
+  riwayat repo ini)
+- Artefak uji ujung ke ujung di `tests/artifacts/` — frame, sampul, ASS, dan
+  ringkasan angkanya. Semuanya dibuat ulang oleh `tests/e2e_render.py`, dan
+  angka yang penting sudah tertulis di README ini, jadi berkas antaranya tidak
+  perlu terlacak.
 - APK-nya sendiri, sampai pemilik mengunggahnya ke `releases/`
 
+Ikon tidak lagi masuk daftar itu. Sejak v1.2.0 ikonnya vektor XML, jadi clone
+repo ini hanya kekurangan wrapper jar dan keystore debug untuk bisa di-build,
+bukan lagi gambar yang tidak bisa dibuat ulang dari sumbernya.
+
 Paket zip rilis yang dibagikan terpisah berisi APK final beserta sumbernya
-termasuk ikon dan wrapper jar, jadi zip itu yang lengkap. Zip itu tetap tanpa
+termasuk wrapper jar, jadi zip itu yang lengkap. Zip itu tetap tanpa
 keystore, tanpa folder build, dan tanpa rahasia apa pun.
 
 ## Yang sudah dibuktikan, dan yang belum
@@ -320,14 +369,17 @@ Sudah dibuktikan di mesin pengembangan:
   terbukti keputusan checkpoint-nya, bukan kecepatan render-nya. Penjaga
   duplikatnya juga dicoba dengan sengaja merusak rentang preset dan nama extra
   broadcast di salinan Kotlin, dan dua-duanya memang menggagalkan tes.
-- 12 tes unit Kotlin lolos.
+- 15 tes unit Kotlin lolos: 12 yang lama, plus tiga untuk riwayat pekerjaan
+  (belum ada data bukan 0%, satu job dihitung sekali, hanya kabar akhir yang
+  masuk).
 - Dua render ffmpeg sungguhan berhasil ujung ke ujung, dan dijalankan ulang
   untuk v1.1.0 sampai "SEMUA BUKTI E2E LOLOS". Klip film profil Film
   pada preset Reels keluar 1080x1920, dari kandidat 40,4 detik jadi 35,0 detik
   sesudah jeda mati dibuang. Klip profil Dokumentasi pada preset X keluar
   1920x1080, dari 49,6 detik jadi 41,5 detik. Antrean yang berisi satu kandidat
-  rusak juga terbukti tetap menyelesaikan klip yang sehat. Angkanya ada di
-  `tests/artifacts/ringkasan-e2e.json`.
+  rusak juga terbukti tetap menyelesaikan klip yang sehat. Artefaknya tidak
+  lagi terlacak di repo; menjalankan `tests/e2e_render.py` membuat ulang
+  ringkasan dan gambarnya di `tests/artifacts/`.
 - APK final terverifikasi sebagai berkas: ukuran, SHA-256, paket/versi/minSdk
   lewat `aapt2`, tanda tangan lewat `apksigner`, dan `tc_main.py` yang sudah
   diperbaiki ada di dalam APK dengan hash yang sama persis seperti sumbernya.
@@ -349,6 +401,7 @@ pendek. Hasil Cek Kesiapan di tablet adalah bukti pertama yang menentukan.
 
 ```
 app/src/main/java/com/ulil/terclipper/   UI Views/Kotlin polos, empat layar
+  TerDesign.kt                            warna dan bentuk bersama keluarga Ter
 app/src/main/assets/scripts/tc_main.py   satu-satunya skrip Termux
 app/src/test/                            tes unit Kotlin
 tests/test_tc_main.py                    tes Python, tanpa jaringan
@@ -365,7 +418,8 @@ tidak bisa melupakan modul pendamping.
 
 Build-nya Gradle 9.3.1, AGP 9.1.1, JDK 21, Kotlin 2.4.21. Catatan lengkap soal
 patokan versi dan cache ada di [README-ANDROID.md](README-ANDROID.md). Ingat
-bahwa clone repo ini butuh ikon dan wrapper jar dulu sebelum bisa di-build,
+bahwa clone repo ini butuh wrapper jar dan keystore debug dulu sebelum bisa
+di-build,
 seperti dijelaskan di atas.
 
 Tes Python bisa dijalankan tanpa jaringan dan tanpa key sungguhan:

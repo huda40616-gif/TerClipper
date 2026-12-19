@@ -150,4 +150,45 @@ class PayloadTest {
     assertEquals(1, f.size); assertEquals("Film A", f[0].displayTitle); assertTrue(f[0].hasMetadata)
     assertTrue(Payloads.describe("""{"ffmpeg":true,"python":"3.12"}""").contains("ffmpeg: ya"))
   }
+
+  @Test fun persenKeberhasilanTanpaDataBukanNol() {
+    // Cincin tanpa data menulis "belum ada data"; 0% adalah kabar buruk yang
+    // tidak pernah terjadi, jadi persennya memang tidak ada.
+    assertNull(JobHistory().percent)
+    assertEquals(0, JobHistory().total)
+    assertNull(JobHistory.decode("").percent)
+    assertNull(JobHistory.decode("{rusak").percent)
+  }
+
+  @Test fun satuJobDihitungSekaliDenganKeadaanTerakhirnya() {
+    var h = JobHistory()
+    h = h.record("cek-1", true)
+    h = h.record("analisis-2", true)
+    // Render memakai job analisis yang sama dan gagal: satu pekerjaan gagal,
+    // bukan satu berhasil ditambah satu gagal.
+    h = h.record("analisis-2", false)
+    h = h.record("", true) // tanpa id tidak dicatat
+    assertEquals(2, h.total)
+    assertEquals(1, h.done)
+    assertEquals(1, h.failed)
+    assertEquals(50, h.percent)
+    assertEquals("1 dari 2 pekerjaan", h.fraction)
+    assertEquals(h, JobHistory.decode(h.encode()))
+  }
+
+  @Test fun hanyaKabarAkhirYangMasukRiwayat() {
+    fun e(state: String, payload: String = "") =
+      JobEvent("job-1", state, "", "", -1, payload, 0L)
+    assertNull(JobHistory.outcomeOf(e("running")))
+    assertNull(JobHistory.outcomeOf(e("tidak-dikenal")))
+    assertEquals(true, JobHistory.outcomeOf(e("selftest")))
+    assertEquals(true, JobHistory.outcomeOf(e("candidates")))
+    assertEquals(false, JobHistory.outcomeOf(e("error")))
+    // Selesai sebagian tetap pekerjaan selesai; selesai tanpa satu klip pun
+    // jadi adalah kegagalan, walaupun state-nya "done".
+    assertEquals(true, JobHistory.outcomeOf(e("done",
+      """{"clips":[{"path":"/x/a.mp4"}],"failures":[{"candidate_id":2,"error":"x"}]}""")))
+    assertEquals(false, JobHistory.outcomeOf(e("done",
+      """{"clips":[],"failures":[{"candidate_id":2,"error":"x"}]}""")))
+  }
 }

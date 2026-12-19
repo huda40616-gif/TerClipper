@@ -1,8 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_termuxtube_fg_1797632127422"
-        android:gravity="center" />
-</layer-list>
+<!-- Ikon bersama keluarga Ter: huruf T bergradasi limau-toska di dalam cincin
+     tipis toska, di atas kotak hijau gelap #0B1F16 (ic_launcher_background).
+     Pembeda TerClipper hanya gunting kecil di sudut kanan bawah; warna dan
+     bentuk dasarnya tidak berubah antar-aplikasi. Vektor murni, jadi ikon ini
+     ikut naik ke GitHub sebagai teks dan repo tidak lagi menunjuk ke JPG
+     biner yang tidak pernah ada di sana. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Cincin tipis toska -->
+    <path
+        android:pathData="M24,54 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0"
+        android:strokeColor="#2DD4C4"
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000" />
+
+    <!-- Huruf T bergradasi limau ke toska, kiri ke kanan -->
+    <path android:pathData="M35,33 h38 v9 h-14.5 v33 h-9 v-33 h-14.5 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="35"
+                android:startY="54"
+                android:endX="73"
+                android:endY="54"
+                android:type="linear">
+                <item android:offset="0" android:color="#C6F432" />
+                <item android:offset="1" android:color="#2DD4C4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Pembeda TerClipper: gunting kecil di kanan bawah -->
+    <path
+        android:pathData="M66,77 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0"
+        android:fillColor="#0B1F16"
+        android:strokeColor="#2DD4C4"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M72.5,80.5 L83,70.5 M81.5,80.5 L71,70.5"
+        android:strokeColor="#C6F432"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M68.9,83.5 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0"
+        android:strokeColor="#C6F432"
+        android:strokeWidth="1.8"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M79.9,83.5 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0"
+        android:strokeColor="#C6F432"
+        android:strokeWidth="1.8"
+        android:fillColor="#00000000" />
+</vector>

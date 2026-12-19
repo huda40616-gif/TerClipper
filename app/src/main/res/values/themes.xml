@@ -1,11 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Warna bersama keluarga Ter; rincian rupanya di TerDesign.kt.
+         Latar #07130E, teks #F2F7F3, aksen toska #2DD4C4 dari gradasi
+         limau-toska yang sama di semua aplikasi Ter. -->
     <style name="Theme.TerClipper" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#090C10</item>
-        <item name="android:statusBarColor">#090C10</item>
-        <item name="android:navigationBarColor">#090C10</item>
-        <item name="android:textColorPrimary">#E6EDF3</item>
-        <item name="android:colorAccent">#2DD4BF</item>
+        <item name="android:windowBackground">#07130E</item>
+        <item name="android:statusBarColor">#07130E</item>
+        <item name="android:navigationBarColor">#07130E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">#F2F7F3</item>
+        <item name="android:textColorSecondary">#A8BDB0</item>
+        <item name="android:colorAccent">#2DD4C4</item>
+        <item name="android:colorBackground">#07130E</item>
         <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/Theme.TerClipper.Dialog</item>
+    </style>
+
+    <!-- Dialog sunting kandidat ikut hijau gelap, bukan abu bawaan Android. -->
+    <style name="Theme.TerClipper.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">#102019</item>
+        <item name="android:textColorPrimary">#F2F7F3</item>
+        <item name="android:textColorSecondary">#A8BDB0</item>
+        <item name="android:colorAccent">#2DD4C4</item>
+        <item name="android:colorBackground">#102019</item>
     </style>
 </resources>

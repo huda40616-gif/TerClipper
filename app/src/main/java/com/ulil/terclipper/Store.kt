@@ -123,8 +123,28 @@ class Store(context: Context) {
   }
 
   val pendingJob: String get() = p.getString("pending_job", "").orEmpty()
-  val pendingWhat: String get() = p.getString("pending_what", "").orEmpty()
   val pendingAt: Long get() = p.getLong("pending_at", 0L)
+
+
+  /**
+   * Riwayat pekerjaan yang berakhir, untuk persen keberhasilan di Beranda.
+   * Mulai dicatat di v1.2.0; pekerjaan sebelum itu tidak punya catatan per
+   * job, jadi tidak dikarang mundur. Satu-satunya pengecualian yang memang
+   * nyata: kabar akhir terakhir yang sudah tersimpan saat update ini dipasang
+   * ikut dihitung, selama ia kabar dari Termux (kunci saring dobelnya ada),
+   * bukan status lokal.
+   */
+  val jobHistory: JobHistory
+    get() {
+      p.getString("job_history", null)?.let { return JobHistory.decode(it) }
+      val last = lastEvent
+      val outcome = if (last != null && p.getString("ev_dedupe", "").orEmpty().isNotEmpty()) {
+        JobHistory.outcomeOf(last)
+      } else null
+      return if (last != null && outcome != null) {
+        JobHistory().record(last.jobId, outcome)
+      } else JobHistory()
+    }
 
   /**
    * Terapkan satu kabar. Mengembalikan false kalau kabar yang sama persis
@@ -156,6 +176,12 @@ class Store(context: Context) {
         listOf(e.message, Payloads.describe(e.payloadJson)).filter { it.isNotBlank() }.joinToString("\n"),
       ).putLong("selftest_at", e.receivedAt)
     }
+    // Kabar akhir masuk riwayat sebelum ev_* ditimpa, supaya kabar lama yang
+    // jadi benih riwayat (lihat jobHistory) tidak ikut hilang. Yang masih
+    // berjalan tidak dicatat: ia belum berakhir, jadi belum punya hasil.
+    JobHistory.outcomeOf(e)?.let { success ->
+      ed.putString("job_history", jobHistory.record(e.jobId, success).encode())
+    }
     ed.apply()
     return true
   }
@@ -184,10 +210,4 @@ class Store(context: Context) {
       .putLong("ev_at", e.receivedAt).putString("ev_dedupe", "").apply()
   }
 
-  fun clearCandidates() {
-    p.edit().putString("candidates_json", "").putString("candidates_job", "")
-      .putString("sel_ids", "").putString("edits_json", "").apply()
-  }
-
-  fun clearDone() = p.edit().putString("done_json", "").apply()
 }

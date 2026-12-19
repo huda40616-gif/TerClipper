@@ -1,7 +1,7 @@
 # TerClipper — sisi Android
 
-Aplikasi `com.ulil.terclipper` (versionName 1.1.0, versionCode 2, minSdk 24,
-targetSdk 37, ikon sama seperti TermuxTube) yang mengantar pengguna dari
+Aplikasi `com.ulil.terclipper` (versionName 1.2.0, versionCode 3, minSdk 24,
+targetSdk 37, ikon keluarga Ter dengan gunting kecil) yang mengantar pengguna dari
 hasil TermuxTube — atau video lain bersubtitle bertimestamp — ke klip pendek.
 Pekerjaan beratnya tetap di Termux: aplikasi ini tidak punya izin INTERNET,
 tidak pernah meminta atau menyimpan API key, dan tidak mengunggah apa pun.
@@ -11,6 +11,15 @@ unggah di aplikasi resmi.
 UI-nya Views/Kotlin polos dari kode (tanpa Compose, tanpa pustaka JSON atau
 jaringan), empat langkah: Beranda → Atur → Momen → Hasil. Perintah ke Termux
 memakai pola RUN_COMMAND yang sama seperti TermuxTube.
+
+Rupanya sejak v1.2.0 sistem desain bersama keluarga Ter, satu sumbernya di
+`TerDesign.kt`: latar `#07130E` bercahaya hijau, kartu kaca, gradasi
+`#C6F432` ke `#2DD4C4`. Tata letaknya khusus tablet — landscape lebar
+(840dp ke atas) memakai rel navigasi kiri dan isi dua kolom, portrait dan
+jendela sempit memakai navigasi bawah mengambang. Memutar tablet membuat ulang
+activity, dan keadaannya ada di `Store`, jadi tidak ada yang hilang. Ikonnya
+vektor XML murni di `drawable/` plus `mipmap-anydpi` untuk Android sebelum
+ikon adaptif, sehingga repo tidak butuh berkas gambar biner.
 
 ## Kontrak integrasi TermuxTube
 
@@ -128,7 +137,7 @@ Polanya sama seperti TermuxTube, dan deploy jalan di terminal yang kelihatan
 karena hasilnya perlu dibaca manusia:
 
 1. Periksa `~/terclipper/.terclipper-scripts-version` dulu. Kalau versi di
-   tablet lebih baru daripada paket aplikasi (1.1.0), seluruh deploy
+   tablet lebih baru daripada paket aplikasi (1.2.0), seluruh deploy
    dibatalkan sebelum satu berkas pun diubah.
 2. Cadangkan berkas lama ke `~/terclipper/backup-<stempel-waktu>/`.
 3. Pasang tiap berkas dari muatan gzip+Base64 lewat berkas sementara lalu

@@ -1,5 +1,13 @@
 # TerClipper — spesifikasi awal
 
+> Ini spesifikasi awal, bukan keadaan sekarang. Beberapa hal berubah sesudah
+> ia ditulis: ikonnya sekarang ikon keluarga Ter dengan gunting kecil, bukan
+> ikon TermuxTube, dan TermuxTube ternyata tidak pernah menyimpan waktu per
+> kata bahasa Indonesia, jadi pembagian kata di dalam satu baris subtitle
+> adalah perkiraan proporsional. Berkas ini disimpan karena kode menunjuknya
+> sebagai asal preset platform dan karena keputusan awal ulil ada di sini;
+> yang berlaku hari ini ada di [README.md](README.md).
+
 Nama dari ulil, 19 Desember 2026: TerClipper (C besar), dengan ikon yang sama seperti TermuxTube. Aplikasi terpisah, tetapi terintegrasi dengan TermuxTube: TermuxTube punya tombol membuka hasil langsung di TerClipper, TerClipper menerima intent berisi identitas job/folder hasil dan membaca kontrak file yang sama, dan keduanya tetap bisa diperbarui sendiri-sendiri. Kalau TerClipper belum terpasang, TermuxTube bilang terus terang, bukan tombol palsu.
 
 Keputusan ulil, 19 Desember 2026: clipper jadi aplikasi sendiri, bukan fitur TermuxTube v2.2. Alasannya, tiap aplikasi punya peran sendiri supaya update-nya mudah dan terus. Antre sesudah TermuxTube v2.1 (metadata) selesai, dan idealnya sesudah satu uji klip pendek di tablet, karena mesin timing yang jadi fondasinya belum pernah jalan di Termux sungguhan.
