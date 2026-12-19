@@ -127,6 +127,24 @@ class PayloadTest {
     assertEquals("46 detik", formatDuration(45.5))
   }
 
+  @Test fun payloadBerversiDanDipotongTetapTerbaca() {
+    // Skrip v1.1.0 menambahkan payload_version dan, bila kabarnya kepenuhan,
+    // payload_dipotong. Dua-duanya aditif: aplikasi tidak wajib melihatnya
+    // dan hasil yang ikut tetap harus tampil.
+    val d = Payloads.done(
+      """{"payload_version":1,"payload_dipotong":{"clips":3},"output_dir":"/m",
+          "clips":[{"candidate_id":1,"path":"/x/a.mp4","title":"A"}],"failures":[]}""")
+    assertEquals(1, d.clips.size)
+    assertEquals("/m", d.outputDir)
+    val f = Payloads.discovered(
+      """{"payload_version":1,"folders":[{"path":"/d/F","video":"/d/F/v.mkv","subtitle":"/d/F/v.srt"}]}""")
+    assertEquals(1, f.size)
+    // Payload lama tanpa versi tetap sah, dan versi yang lebih baru tidak crash.
+    assertEquals(1, Payloads.done("""{"clips":[{"path":"/x/a.mp4"}]}""").clips.size)
+    assertEquals(1, Payloads.done("""{"payload_version":9,"clips":[{"path":"/x/a.mp4"}]}""").clips.size)
+    assertTrue(ProgressInfo.parse("""{"payload_version":1,"phase":"Merender","indeterminate":true}""", -1).indeterminate)
+  }
+
   @Test fun discoverDanSelftest() {
     val f = Payloads.discovered("""{"folders":[{"path":"/d/Film A","video":"/d/Film A/v.mkv","subtitle":"/d/Film A/v.srt","has_metadata":true},{"title":"kosong"}]}""")
     assertEquals(1, f.size); assertEquals("Film A", f[0].displayTitle); assertTrue(f[0].hasMetadata)

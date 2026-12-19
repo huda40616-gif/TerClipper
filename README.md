@@ -17,13 +17,13 @@ tinggal di satu tempat, yaitu Termux, persis seperti TermuxTube. Aplikasi ini
 tidak punya izin internet, tidak pernah meminta API key, dan tidak menyimpan
 key apa pun.
 
-- Paket `com.ulil.terclipper`, versi 1.0.0 (versionCode 1), Android 7.0 ke atas (minSdk 24)
+- Paket `com.ulil.terclipper`, versi 1.1.0 (versionCode 2), Android 7.0 ke atas (minSdk 24)
 - Ikonnya sama seperti TermuxTube, sesuai permintaan ulil
 - Aplikasi terpisah dari TermuxTube supaya tiap aplikasi punya peran sendiri dan update-nya mudah
 
 ## Cara pasang
 
-1. Pasang `TerClipper-v1.0.0-debug.apk`. Kalau Android bertanya soal memasang
+1. Pasang `TerClipper-v1.1.0-debug.apk`. Kalau Android bertanya soal memasang
    aplikasi dari luar Play Store, izinkan untuk berkas ini saja.
 2. Buka TerClipper. Di Beranda ada bagian kesiapan Termux. Tekan **Minta Izin
    RUN_COMMAND** kalau izinnya belum aktif.
@@ -137,16 +137,76 @@ bukan pekerjaan sepuluh detik, dan itu normal.
   tanpa path sungguhan, TerClipper bilang terus terang dan mengarahkanmu ke
   isian path manual, bukan tombol palsu.
 
+## Apa yang berubah di v1.1.0
+
+Versi ini menambal titik rapuh dari audit integrasi keluarga Ter. Tidak ada
+fitur baru, karena fondasinya belum pernah terbukti di tablet.
+
+- **Nama generik tidak lagi bisa menempelkan film lain.** `translated.id.srt`,
+  `styled.ass`, `metadata.json` polos, `title.txt`, dan `info.json` tidak
+  menyebut filmnya sama sekali, jadi dulu satu berkas nyasar di Downloads yang
+  rata bisa menempelkan subtitle, judul, kanal, atau kredit film lain ke klip
+  ini. Sekarang nama-nama itu hanya dipakai bila pasangan pekerjaannya
+  terbukti: foldernya memang folder per video, atau `video_id`/`video_file` di
+  dalam berkasnya cocok dengan video ini. Kalau ragu, berkasnya diabaikan dan
+  peringatannya ikut ke layar. Berkas yang kamu pilih sendiri satu-satu tetap
+  diterima apa adanya, karena itu keputusanmu, bukan tebakan skrip.
+- **Checkpoint tahu folder keluaran dan isi subtitle.** Subtitle yang kamu
+  perbaiki di tempat sekarang memicu render ulang, dan folder tujuan yang
+  berbeda tidak lagi dianggap sudah selesai hanya karena klipnya ada di folder
+  lain. Keputusan yang perlu disebut terus terang: **update ini membatalkan
+  checkpoint lama sekali saja**, karena checkpoint lama tidak menyimpan dua
+  hal itu, jadi klip lama tidak bisa dibuktikan masih benar. Berkas klip lama
+  tidak dihapus oleh update; ia hanya tertimpa kalau klip yang sama memang
+  dirender lagi ke folder yang sama. Sesudah ini versi aplikasi tidak lagi ikut
+  di tanda tangan checkpoint, jadi update berikutnya tidak akan merender ulang
+  semuanya hanya karena nomor versinya naik.
+- **Metadata klip mengikuti kontrak bersama keluarga Ter.** Berkasnya menulis
+  `schema_version` dan `version` yang nilainya sama-sama 1, plus `producer`,
+  `video_file`, `subtitle_file`, dan `folder_name` bila datanya diketahui, dan
+  kolom keluarga yang datanya memang ada (`titles`, `source_url`,
+  `duration_sec`, `orientation`, `status`, `job_id`, `video_id`). Kolom lama
+  tidak ada yang diganti nama atau dihapus. Tanpa kolom keluarga itu, metadata
+  klip hanya terbaca sebagian oleh TerUpload dan tautan kreditnya hilang tanpa
+  suara. Penulis JSON juga menolak `NaN`, yang bukan JSON yang sah.
+- **Pembaca metadata TermuxTube tidak lagi diam.** Kedua nama versi diterima,
+  jadi peringatan "versi lebih baru" sekarang benar-benar muncul untuk berkas
+  `schema_version` juga. Dua nama versi yang nilainya berbeda ditolak dengan
+  sebabnya, BOM UTF-8 diterima, `NaN` dan JSON rusak ditolak, `status: failed`
+  dikenali tanpa peduli huruf besar-kecil, dan tipe kolom yang salah
+  menghasilkan peringatan yang terlihat. Berkas lama tetap sah, dan metadata
+  yang buruk tidak menggagalkan pekerjaan yang masih bisa jalan dari nama
+  berkas — hanya judul dan kreditnya yang tidak dipakai.
+- **Kabar broadcast berversi dan muat.** Semua payload sekarang membawa
+  `payload_version` dan dipotong sebelum dikirim, bukan hanya kandidat.
+  Batasnya dihitung dalam byte, karena judul Arab jauh lebih besar dalam byte
+  daripada dalam huruf, dan payload besar tidak lagi dikirim dua kali sebagai
+  JSON mentah plus base64. Pemotongan diakui lewat `payload_dipotong`; berkas
+  lengkapnya tetap ada di disk.
+- **Nilai yang ditulis dua kali sekarang dijaga tes.** Tes penjaga membaca sisi
+  Kotlin, manifest, dan Gradle yang sungguhan, lalu membandingkannya dengan
+  nilai yang dipakai skrip: action dan extra broadcast, state, versi aplikasi
+  dan skrip dan penandanya, preset beserta rentangnya, profil, gaya caption,
+  rasio, penyedia, folder hasil, serta subperintah dan argumen tiap perintah.
+  Nama model Gemini bawaan hanya hidup di skrip, dan layar membacanya dari hasil
+  Cek Kesiapan, jadi tidak ada salinan kedua yang bisa ketinggalan.
+
+Wake lock sengaja belum dibuat. Jalan yang benar adalah wake lock milik Termux
+sendiri, tetapi pelepasannya belum bisa dibuktikan di tablet, dan skrip yang
+dimatikan paksa bisa meninggalkan wake lock menyala atau justru melepas wake
+lock pekerjaan lain. Untuk antrean banyak klip, colokkan pengisi daya dan
+aktifkan Acquire wakelock di notifikasi Termux kalau tombolnya ada. Layar
+aplikasinya bilang begitu juga.
+
 ## Dua hal yang perlu jujur disebut
 
-**Hasil TermuxTube ternyata rata di Downloads, bukan folder per film.**
-TermuxTube menulis `<judul> [<video_id>].mkv` beserta `.id.srt` dan
-`.metadata.json`-nya langsung di Downloads, jadi beberapa film berbagi folder
-yang sama. Spesifikasi awal TerClipper mengira ada folder hasil per film; yang
-sebenarnya ada tidak begitu. Pencarian hasil mengerti bentuk rata itu, folder
-job sementara TermuxTube, dan folder video biasa yang tidak pernah lewat
-TermuxTube. Kalau kamu cuma memberi folder yang isinya banyak film, skrip
-memakai yang terbaru dan mengatakannya.
+**Hasil TermuxTube baru satu folder per film; hasil lama rata.** Hasil baru
+selesai di `<judul> [<video_id>]/`, sedangkan hasil lama menulis
+`<judul> [<video_id>].mkv` beserta `.id.srt` dan `.metadata.json`-nya langsung
+di Downloads, jadi beberapa film berbagi folder yang sama. Pencarian hasil
+mengerti keduanya, folder job sementara TermuxTube, dan folder video biasa yang
+tidak pernah lewat TermuxTube. Kalau kamu cuma memberi folder yang isinya banyak
+film, skrip memakai yang terbaru dan mengatakannya.
 
 **Waktu per kata bahasa Indonesia tidak ada.** json3 YouTube memang membawa
 waktu per kata, tetapi itu kata Arab aslinya. Terjemahan Indonesia yang
@@ -172,8 +232,8 @@ dipakai apa adanya.
 - Rotasi API key dan FreeLLMAPI. Key tinggal di Termux, satu tempat.
 - Sunting caption per baris secara penuh. Di v1 yang ada koreksi kata per
   kandidat.
-- Tombol di TermuxTube untuk membuka hasil langsung di sini. Sisi penerimanya
-  sudah siap, tombolnya belum — lihat bagian berikutnya.
+- Wake lock sendiri. Render panjang masih bergantung pada Termux yang tetap
+  hidup di latar, seperti dijelaskan di bagian v1.1.0 di atas.
 
 ## Kontrak integrasi TermuxTube
 
@@ -191,10 +251,11 @@ Extras-nya String, dan minimal satu pola harus lengkap:
 | `subtitle` | path absolut subtitle bertimestamp | harus berpasangan dengan `video` |
 | `title` | judul untuk tampilan | opsional |
 
-Singkatnya: `folder` saja boleh, atau `video` + `subtitle`. Karena hasil
-TermuxTube rata di Downloads, pengirim yang tahu berkas persisnya sebaiknya
-mengirim `video` dan `subtitle` juga, bukan hanya `folder`, supaya tidak ada
-tebak-tebakan film mana yang dimaksud.
+Singkatnya: `folder` saja boleh, atau `video` + `subtitle`. Hasil baru
+TermuxTube memang satu folder per film, tetapi hasil lama rata di Downloads,
+jadi pengirim yang tahu berkas persisnya sebaiknya tetap mengirim `video` dan
+`subtitle` juga, bukan hanya `folder`, supaya tidak ada tebak-tebakan film mana
+yang dimaksud.
 
 Kalau extras-nya kosong atau polanya tidak lengkap, TerClipper menampilkan
 pesan yang menyebut apa yang kurang, tetap terbuka di Beranda, dan tidak crash.
@@ -205,12 +266,10 @@ berkas dari aplikasi padahal Termux bisa membacanya, jadi Termux yang
 memastikannya saat analisis dan skrip yang memberi error jelas kalau memang
 tidak ada.
 
-**TermuxTube v2.1.0 belum punya tombolnya**, karena TerClipper belum ada saat
-v2.1 dibangun. Sisi penerima di sini sudah siap dan stabil, jadi tombol itu
-tinggal ditambahkan sebagai update kecil di TermuxTube nanti. Sampai tombol itu
-jadi, jalur yang benar-benar kamu pakai adalah **Cari Hasil TermuxTube** dan
-isian path manual di Beranda. Dua-duanya memang wajib tetap ada, karena
-TerClipper juga harus bisa mengklip video yang tidak pernah lewat TermuxTube.
+TermuxTube versi yang lebih baru sudah punya tombol membuka hasil di sini.
+**Cari Hasil TermuxTube** dan isian path manual di Beranda tetap wajib ada,
+karena TerClipper juga harus bisa mengklip video yang tidak pernah lewat
+TermuxTube. Tombol antar-aplikasi itu sendiri belum pernah dicoba di tablet.
 
 Contoh kode pengirim dan potongan `<queries>` yang dibutuhkan manifest
 TermuxTube ada di [README-ANDROID.md](README-ANDROID.md).
@@ -221,10 +280,12 @@ APK diunggah pemilik repo sendiri lewat **Add file → Upload files** ke folder
 [`releases/`](releases/), karena jalur GitHub yang dipakai agen hanya bisa
 mengirim berkas teks UTF-8. Bukan soal izin, jalurnya memang teks saja.
 
-APK final v1.0.0: `TerClipper-v1.0.0-debug.apk`, 3.285.511 byte, SHA-256
-`2c0b1793d77781617a5ca871b48f0938fdcd2d708dc32686c65ca573423c9c70`. Sertifikat
+APK v1.1.0: `TerClipper-v1.1.0-debug.apk`, 3.257.111 byte, SHA-256
+`bde548762ac3f8e2efe53d03c49329b6b8e135de7bd931b294d4a7314c15b674`. Sertifikat
 penandatangannya `CN=TerClipper Debug, OU=Ulil, O=Ulil, C=ID` dengan sidik jari
-SHA-256 `82b32bd39ad6dd0f157161fea8473e7a1a199a83af4159ea3c5d8292bf4a475b`.
+SHA-256 `82b32bd39ad6dd0f157161fea8473e7a1a199a83af4159ea3c5d8292bf4a475b`, sama
+persis dengan v1.0.0 yang diperiksa ulang dengan `apksigner`, jadi APK ini bisa
+menimpa yang sudah terpasang tanpa uninstall dulu.
 Keystore debug-nya milik TerClipper sendiri, bukan punya TermuxTube, supaya
 versi berikutnya bisa menimpa yang sudah terpasang. Keystore itu sendiri tidak
 pernah naik ke repo.
@@ -252,10 +313,16 @@ keystore, tanpa folder build, dan tanpa rahasia apa pun.
 
 Sudah dibuktikan di mesin pengembangan:
 
-- 51 tes Python lolos, termasuk tes broadcast eksplisit, cadangan implisitnya,
-  dan keadaan saat `am` tidak ada sama sekali.
-- 11 tes unit Kotlin lolos.
-- Dua render ffmpeg sungguhan berhasil ujung ke ujung. Klip film profil Film
+- 96 tes Python lolos lewat `unittest discover`: 51 tes lama, 30 tes perbaikan
+  v1.1.0, dan 15 tes penjaga nilai duplikat. Jalur checkpoint-nya dicoba ujung ke
+  ujung di `cmd_render` sungguhan — render, ulangi, perbaiki subtitle di tempat,
+  ganti folder tujuan — dengan ffmpeg dan ffprobe yang dipalsukan, jadi yang
+  terbukti keputusan checkpoint-nya, bukan kecepatan render-nya. Penjaga
+  duplikatnya juga dicoba dengan sengaja merusak rentang preset dan nama extra
+  broadcast di salinan Kotlin, dan dua-duanya memang menggagalkan tes.
+- 12 tes unit Kotlin lolos.
+- Dua render ffmpeg sungguhan berhasil ujung ke ujung, dan dijalankan ulang
+  untuk v1.1.0 sampai "SEMUA BUKTI E2E LOLOS". Klip film profil Film
   pada preset Reels keluar 1080x1920, dari kandidat 40,4 detik jadi 35,0 detik
   sesudah jeda mati dibuang. Klip profil Dokumentasi pada preset X keluar
   1920x1080, dari 49,6 detik jadi 41,5 detik. Antrean yang berisi satu kandidat
@@ -285,6 +352,8 @@ app/src/main/java/com/ulil/terclipper/   UI Views/Kotlin polos, empat layar
 app/src/main/assets/scripts/tc_main.py   satu-satunya skrip Termux
 app/src/test/                            tes unit Kotlin
 tests/test_tc_main.py                    tes Python, tanpa jaringan
+tests/test_perbaikan_110.py              tes perbaikan audit v1.1.0
+tests/test_kontrak_duplikat.py           penjaga nilai Kotlin lawan Python
 tests/e2e_render.py                      render ffmpeg sungguhan, lambat
 SPEC.md                                  spesifikasi awal dari ulil
 README-ANDROID.md                        kontrak intent dan catatan build

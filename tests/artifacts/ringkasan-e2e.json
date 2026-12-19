@@ -54,28 +54,28 @@
         "percent": 50,
         "clip_percent": 1,
         "overall_percent": 50,
-        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (0 dari 35 detik, 0.102x)"
+        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (0 dari 35 detik, 0.167x)"
+      },
+      {
+        "stage": "Merender klip",
+        "percent": 94,
+        "clip_percent": 89,
+        "overall_percent": 94,
+        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (31 dari 35 detik, 1.17x)"
       },
       {
         "stage": "Merender klip",
         "percent": 96,
-        "clip_percent": 91,
+        "clip_percent": 92,
         "overall_percent": 96,
-        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (32 dari 35 detik, 0.869x)"
-      },
-      {
-        "stage": "Merender klip",
-        "percent": 98,
-        "clip_percent": 95,
-        "overall_percent": 98,
-        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (33 dari 35 detik, 0.883x)"
+        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (32 dari 35 detik, 1.16x)"
       },
       {
         "stage": "Merender klip",
         "percent": 100,
         "clip_percent": 100,
         "overall_percent": 100,
-        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (35 dari 35 detik, 0.914x)"
+        "message": "Klip 2 dari 2: Akhirnya Pulang Ke Rumah (35 dari 35 detik, 1.24x)"
       }
     ],
     "overall_percents": [
@@ -83,39 +83,28 @@
       50,
       50,
       52,
-      54,
       55,
-      56,
-      57,
-      59,
-      60,
+      58,
       61,
       62,
-      63,
       64,
-      66,
-      68,
+      67,
+      69,
       70,
-      71,
-      73,
+      72,
       74,
       76,
       78,
-      78,
       80,
-      81,
       82,
       84,
-      84,
-      86,
+      85,
       87,
       88,
       90,
       92,
-      93,
       94,
       96,
-      98,
       100
     ],
     "files": [

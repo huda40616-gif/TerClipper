@@ -1,6 +1,6 @@
 # TerClipper — sisi Android
 
-Aplikasi `com.ulil.terclipper` (versionName 1.0.0, versionCode 1, minSdk 24,
+Aplikasi `com.ulil.terclipper` (versionName 1.1.0, versionCode 2, minSdk 24,
 targetSdk 37, ikon sama seperti TermuxTube) yang mengantar pengguna dari
 hasil TermuxTube — atau video lain bersubtitle bertimestamp — ke klip pendek.
 Pekerjaan beratnya tetap di Termux: aplikasi ini tidak punya izin INTERNET,
@@ -14,12 +14,11 @@ memakai pola RUN_COMMAND yang sama seperti TermuxTube.
 
 ## Kontrak integrasi TermuxTube
 
-TermuxTube v2.1.0 belum punya tombol membuka hasil di TerClipper, karena
-TerClipper belum ada saat v2.1 dibangun. Sisi penerimanya sudah siap dan
-stabil di sini, jadi tombol itu tinggal ditambahkan sebagai update kecil.
-Sampai tombol itu jadi, jalur yang benar-benar dipakai pengguna adalah
-"Cari Hasil TermuxTube" dan isian path manual di Beranda; dua-duanya wajib
-tetap ada.
+TermuxTube versi yang lebih baru sudah punya tombol membuka hasil di
+TerClipper, dan sisi penerimanya stabil di sini. Tombol itu belum pernah
+dicoba di tablet. "Cari Hasil TermuxTube" dan isian path manual di Beranda
+wajib tetap ada, karena TerClipper juga harus bisa mengklip video yang tidak
+pernah lewat TermuxTube.
 
 - **Action:** `com.ulil.terclipper.OPEN_RESULT`, category `DEFAULT`,
   activity exported (`MainActivity`, `singleTop`, jadi `onNewIntent` juga
@@ -34,11 +33,15 @@ tetap ada.
   | `subtitle` | path absolut subtitle bertimestamp | harus berpasangan dengan `video` |
   | `title` | judul untuk tampilan | opsional |
 
-  Karena hasil TermuxTube ternyata rata di Downloads (beberapa film berbagi
-  folder yang sama, nama dasar `<judul> [<video_id>]`), pengirim yang tahu
-  berkas persisnya sebaiknya mengirim `video` dan `subtitle` juga, bukan
-  hanya `folder`. TerClipper meneruskan ketiganya ke `analyze`; kalau hanya
-  folder yang diberikan dan isinya banyak film, skrip memakai yang terbaru.
+  Hasil baru TermuxTube satu folder per film, tetapi hasil lama rata di
+  Downloads (beberapa film berbagi folder yang sama, nama dasar
+  `<judul> [<video_id>]`), jadi pengirim yang tahu berkas persisnya sebaiknya
+  tetap mengirim `video` dan `subtitle` juga, bukan hanya `folder`.
+  TerClipper meneruskan ketiganya ke `analyze`; kalau hanya folder yang
+  diberikan dan isinya banyak film, skrip memakai yang terbaru. Nama generik
+  seperti `translated.id.srt` dan `metadata.json` polos hanya dipakai skrip
+  bila pasangan pekerjaannya terbukti, jadi mengirim path persis juga
+  menghindarkan pengguna dari penolakan yang sebenarnya benar.
 - **Data URI** juga diterima. `file://` ke folder atau berkas video
   diperlakukan sama seperti extras-nya (dibedakan dari ekstensinya: mp4,
   mkv, webm, mov, avi, m4v, ts = video; srt, ass, ssa, vtt = subtitle;
@@ -125,7 +128,7 @@ Polanya sama seperti TermuxTube, dan deploy jalan di terminal yang kelihatan
 karena hasilnya perlu dibaca manusia:
 
 1. Periksa `~/terclipper/.terclipper-scripts-version` dulu. Kalau versi di
-   tablet lebih baru daripada paket aplikasi (1.0.0), seluruh deploy
+   tablet lebih baru daripada paket aplikasi (1.1.0), seluruh deploy
    dibatalkan sebelum satu berkas pun diubah.
 2. Cadangkan berkas lama ke `~/terclipper/backup-<stempel-waktu>/`.
 3. Pasang tiap berkas dari muatan gzip+Base64 lewat berkas sementara lalu
@@ -145,6 +148,16 @@ mati sebelum sempat mengirim broadcast (misalnya skrip belum disebarkan).
 Broadcast `com.ulil.terclipper.JOB_STATUS` diterima dua jalur: penerima di
 manifest dan penerima dinamis `RECEIVER_EXPORTED`. Kabar dobel disaring di
 penyimpanan. `payload_b64` dibaca lebih dulu, `payload_json` jadi cadangan.
+
+Sejak v1.1.0 tiap payload membawa `payload_version` dan dipotong sebelum
+dikirim, bukan hanya kandidat. Batasnya byte UTF-8, dan payload besar hanya
+lewat `payload_b64` dengan `payload_json` kosong, karena mengirim JSON yang
+sama dua kali menggandakan baris perintah `am` tanpa menambah apa pun.
+Penerima v1.0.0 pun sudah membaca base64 lebih dulu, jadi bentuk ini tetap
+terbaca aplikasi lama. Nama action, extra, state, preset, profil, gaya
+caption, rasio, versi, dan argumen perintah dijaga
+`tests/test_kontrak_duplikat.py`, yang membaca Kotlin, manifest, dan Gradle
+sungguhan lalu membandingkannya dengan nilai skrip.
 
 `tc_main.py` sekarang mengirim broadcast itu secara eksplisit, dengan
 `-p com.ulil.terclipper` pada `am broadcast`. Itu penting, karena broadcast
@@ -200,7 +213,10 @@ itu pun salin path tetap jalan.
 
 Unggah otomatis, OAuth/token/cookie, layanan aksesibilitas, rotasi API key,
 FreeLLMAPI, auto-reframe wajah, split-screen pembicara, B-roll/SFX otomatis,
-dan musik bawaan. UI tidak mengklaim satu pun dari itu. Sunting caption per
+musik bawaan, dan wake lock sendiri. Wake lock ditunda karena pelepasannya
+belum bisa dibuktikan di tablet; skrip yang dimatikan paksa bisa meninggalkan
+wake lock menyala atau melepas wake lock pekerjaan lain, jadi layar meminta
+pengguna mengaktifkan Acquire wakelock Termux untuk antrean panjang. UI tidak mengklaim satu pun dari itu. Sunting caption per
 baris penuh juga belum; koreksi kata ("salah = benar") per kandidat yang ada
 di v1.
 

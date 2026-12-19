@@ -723,6 +723,14 @@ class MainActivity : Activity() {
           "di Termux hasilnya berat dan sering goyang.",
         13f, MUTED,
       ).top(10))
+      addView(text(
+        "TerClipper belum mengambil wake lock, jadi render panjang bergantung pada Termux " +
+          "yang tetap hidup di latar. Untuk antrean banyak klip, colokkan pengisi daya dan " +
+          "aktifkan Acquire wakelock di notifikasi Termux kalau tombolnya ada. Klip yang " +
+          "sudah selesai tetap dilewati kalau render diulang, kecuali subtitlenya berubah " +
+          "atau folder tujuannya berbeda.",
+        13f, MUTED,
+      ).top(10))
     })
 
     content.addView(section("AI yang mengusulkan momen"))

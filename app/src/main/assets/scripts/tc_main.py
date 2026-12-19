@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# terclipper-scripts-version: 1.1.0
 """TerClipper: potong klip pendek dari video ber-subtitle bertimestamp.
 
 Berjalan di Termux, dipanggil aplikasi Android lewat RUN_COMMAND.  Stdlib
@@ -17,11 +18,17 @@ Yang jujur perlu disebut di muka:
   panjang kata di dalam cue-nya; batas cue-nya sendiri persis dari ucapan,
   jadi caption tidak pernah meleset lebih jauh dari satu cue.  Kalau
   subtitle masuk membawa karaoke ASS (``\\k``), waktu sungguhan itu dipakai.
-* **Hasil TermuxTube itu rata, bukan folder per film.**  termux-url-opener
-  menulis ``<judul> [<video_id>].mkv`` + ``.id.srt`` + ``.metadata.json``
-  langsung di Downloads, dan folder job ``~/.yt_automation_tmp/<id>/`` yang
-  bisa dibersihkan aplikasi.  ``discover`` mengerti keduanya, plus folder
-  video biasa yang tidak pernah lewat TermuxTube.
+* **Hasil TermuxTube baru satu folder per film; hasil lama rata.**  Hasil
+  baru selesai di ``<judul> [<video_id>]/``, sedangkan hasil lama menulis
+  ``<judul> [<video_id>].mkv`` + ``.id.srt`` + ``.metadata.json`` langsung
+  di Downloads, dan ada pula folder job ``~/.yt_automation_tmp/<id>/`` yang
+  bisa dibersihkan aplikasi.  ``discover`` mengerti ketiganya, plus folder
+  video biasa yang tidak pernah lewat TermuxTube.  Nama generik
+  (``translated.id.srt``, ``styled.ass``, ``metadata.json`` polos,
+  ``title.txt``, ``info.json``) hanya dipakai bila pasangan pekerjaannya
+  terbukti — folder per video atau ``video_id`` yang cocok.  Di Downloads
+  yang rata, berkas generik yang nyasar tidak boleh menempelkan subtitle
+  atau kredit film lain ke klip ini.
 * **Tidak ada unggahan, OAuth, token, cookie, atau jalan pintas hak cipta.**
   Kredit sumber selalu ikut ke video, .txt, dan metadata.json.  Pengguna
   yang menekan tombol unggah.  Auto-reframe wajah, split-screen pembicara,
@@ -65,12 +72,50 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-TC_VERSION = "1.0.0"
+TC_VERSION = "1.1.0"
 ACTION = "com.ulil.terclipper.JOB_STATUS"
 PACKAGE = "com.ulil.terclipper"
 TERMUX_AM = "/data/data/com.termux/files/usr/bin/am"
 DEFAULT_OUTPUT_DIR = "/storage/emulated/0/Movies/TerClipper"
+
+# Nama extra broadcast, satu tempat di sisi skrip.  Tes penjaga duplikat
+# (tests/test_kontrak_duplikat.py) membaca Receivers.kt dan memastikan
+# penerima Kotlin membaca persis nama-nama ini, jadi mengganti satu nama di
+# sini saja akan menggagalkan tes, bukan memutus kabar diam-diam.
+BROADCAST_STRING_EXTRAS = ("job_id", "state", "stage", "message",
+                           "payload_json", "payload_b64")
+BROADCAST_INT_EXTRAS = ("percent",)
+
+# Versi payload broadcast.  Aditif: penerima lama mengabaikan kolom yang
+# tidak dikenal, dan penerima baru tidak wajib melihatnya.  Naikkan hanya
+# bila arti kolom yang sudah ada benar-benar berubah.
+PAYLOAD_VERSION = 1
+# Batas payload dalam byte UTF-8, bukan huruf: judul Arab jauh lebih besar
+# dalam byte, dan batas satu argumen baris perintah am itu soal byte.
+# 60.000 byte jadi sekitar 80.000 huruf base64, masih jauh di bawah batas
+# satu argumen Linux (128 KiB).  Payload yang lebih besar dipotong sebelum
+# dikirim, dan payload besar tidak lagi dikirim dua kali (mentah + base64).
 MAX_PAYLOAD_CHARS = 60000
+RAW_PAYLOAD_MAX_BYTES = 8000
+MAX_BROADCAST_MESSAGE_CHARS = 2000
+
+# Skema metadata keluarga Ter tetap 1; perubahannya aditif.  Penulis menulis
+# dua nama versi (schema_version resmi ke depan, version nama lama), dan
+# pembaca menerima salah satu atau dua-duanya yang nilainya sama.
+METADATA_SCHEMA_VERSION = 1
+
+# Versi tanda tangan checkpoint render, SENGAJA terpisah dari versi aplikasi.
+# Sampai v1.0.0 tanda tangan memakai TC_VERSION, jadi update apa pun
+# membatalkan seluruh checkpoint dan semua klip dirender ulang — kejutan yang
+# tidak boleh berulang.  Sekarang nomor ini hanya naik bila cara render atau
+# isi tanda tangannya berubah sehingga hasil lama memang tidak setara.
+# Naik ke 2 di v1.1.0 dengan sengaja: tanda tangan sekarang memuat folder
+# keluaran dan sidik isi subtitle, sedangkan checkpoint lama tidak menyimpan
+# dua hal itu, jadi klip lama tidak bisa dibuktikan masih benar.  Akibatnya
+# sekali saja: render yang diulang sesudah update ini membuat ulang klipnya
+# (berkas lama tidak dihapus oleh update; ia hanya tertimpa bila klip yang
+# sama memang dirender lagi ke folder yang sama).
+RENDER_SIGNATURE_VERSION = 2
 
 # Jeda mati: jeda antar-cue di atas ambang ini dipangkas, dengan napas kecil
 # disisakan di tiap sisi supaya potongannya tidak terdengar menyentak.
@@ -235,8 +280,15 @@ class Reporter:
 
     def emit(self, state: str, stage: str, message: str = "",
              percent: int = -1, payload: dict | None = None) -> dict:
-        payload = payload or {}
-        payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        # Satu pintu pemotongan untuk SEMUA payload, bukan hanya kandidat.
+        # Dulu discovered/done/selftest tidak pernah dipotong dan JSON-nya
+        # dikirim dua kali, jadi kabar yang besar bisa gagal utuh di batas
+        # baris perintah am justru saat pekerjaan selesai.  Kabar yang
+        # dipotong mengaku dipotong ("payload_dipotong"), dan berkas di
+        # disk (clips.json, candidates.json) tetap lengkap.
+        payload = fit_broadcast_payload(payload or {})
+        payload_json = json.dumps(payload, ensure_ascii=False,
+                                  separators=(",", ":"), allow_nan=False)
         percent = -1 if percent is None or percent < 0 else min(100, int(percent))
         record = {"job_id": self.job_id, "state": state, "stage": stage,
                   "message": message, "percent": percent,
@@ -245,13 +297,21 @@ class Reporter:
             print(json.dumps(record, ensure_ascii=False), flush=True)
             if self.am:
                 encoded = base64.b64encode(payload_json.encode("utf-8")).decode("ascii")
-                extras = ["--es", "job_id", self.job_id,
-                          "--es", "state", state,
-                          "--es", "stage", stage,
-                          "--es", "message", message,
-                          "--es", "payload_json", payload_json,
-                          "--es", "payload_b64", encoded,
-                          "--ei", "percent", str(percent)]
+                # Payload besar hanya lewat base64.  Penerima aplikasi memang
+                # membaca payload_b64 lebih dulu sejak v1.0.0, dan JSON mentah
+                # yang sama hanya menggandakan baris perintahnya.  Extranya
+                # tetap ada (kosong), jadi bentuk kontraknya tidak berubah.
+                raw = (payload_json
+                       if len(payload_json.encode("utf-8")) <= RAW_PAYLOAD_MAX_BYTES
+                       else "")
+                values = {"job_id": self.job_id, "state": state, "stage": stage,
+                          "message": message[:MAX_BROADCAST_MESSAGE_CHARS],
+                          "payload_json": raw, "payload_b64": encoded}
+                extras = []
+                for name in BROADCAST_STRING_EXTRAS:
+                    extras += ["--es", name, values[name]]
+                for name in BROADCAST_INT_EXTRAS:
+                    extras += ["--ei", name, str(percent)]
                 # -p mengarahkan broadcast langsung ke paket TerClipper.
                 # Tanpa itu broadcast-nya implisit, dan penerima di manifest
                 # tidak akan dibangunkan Android kalau proses aplikasinya
@@ -311,7 +371,10 @@ def write_json_atomic(path: str, data) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = f"{path}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+        # allow_nan=False: NaN/Infinity bukan JSON yang sah dan pembaca
+        # aplikasi lain menolaknya.  Lebih baik penulisan ini gagal keras
+        # di sini daripada meninggalkan berkas yang tidak bisa dibaca siapa pun.
+        json.dump(data, f, ensure_ascii=False, indent=2, allow_nan=False)
         f.write("\n")
         f.flush()
         os.fsync(f.fileno())
@@ -326,11 +389,19 @@ def read_json_status(path: str | None) -> tuple[dict, str]:
     """(data, sebab_kosong).  Berkas rusak dibedakan dari berkas tidak ada."""
     if not path or not os.path.isfile(path):
         return {}, ""
+    def _tolak_konstanta(nama):
+        # json Python menerima NaN/Infinity secara bawaan; itu bukan JSON
+        # yang sah, jadi tolak dengan sebabnya, jangan teruskan angka rusak.
+        raise ValueError(f"memuat {nama}, yang bukan JSON yang sah")
+
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except ValueError:
-        return {}, "isinya bukan JSON yang utuh"
+        # utf-8-sig membuang BOM bila ada; berkas tanpa BOM tidak berubah.
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f, parse_constant=_tolak_konstanta)
+    except ValueError as exc:
+        sebab = str(exc)
+        return {}, (sebab if "bukan JSON yang sah" in sebab
+                    else "isinya bukan JSON yang utuh")
     except OSError as exc:
         return {}, f"tidak bisa dibaca ({exc.strerror or exc})"
     if not isinstance(data, dict):
@@ -1040,11 +1111,27 @@ def ask_ai(client: AiClient, cues: list[Cue], duration: float, spec: dict,
     return raw
 
 
+def _payload_bytes(payload) -> int:
+    return len(json.dumps(payload, ensure_ascii=False,
+                          separators=(",", ":")).encode("utf-8"))
+
+
+def _tanpa_angka_rusak(value):
+    """NaN/Infinity jadi None sebelum JSON ditulis dengan allow_nan=False."""
+    if isinstance(value, float) and not (float("-inf") < value < float("inf")):
+        return None
+    if isinstance(value, dict):
+        return {k: _tanpa_angka_rusak(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_tanpa_angka_rusak(v) for v in value]
+    return value
+
+
 def fit_payload(payload: dict, limit=MAX_PAYLOAD_CHARS) -> dict:
     """Potong preview sampai payload muat; bidang lain tidak dikorbankan."""
-    payload = json.loads(json.dumps(payload, ensure_ascii=False))
+    payload = json.loads(json.dumps(_tanpa_angka_rusak(payload), ensure_ascii=False))
     def size():
-        return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        return _payload_bytes(payload)
     for cap in (400, 200, 80, 0):
         if size() <= limit:
             return payload
@@ -1052,6 +1139,57 @@ def fit_payload(payload: dict, limit=MAX_PAYLOAD_CHARS) -> dict:
             cand["preview_text"] = cand.get("preview_text", "")[:cap]
     while size() > limit and len(payload.get("candidates", [])) > 1:
         payload["candidates"].pop()
+    return payload
+
+
+# Kolom teks yang boleh dipendekkan saat payload broadcast kepenuhan.
+# Path, URL, dan kredit tidak ada di daftar ini dengan sengaja: path yang
+# terpotong itu berkas yang salah, dan kredit yang terpotong itu kredit hilang.
+_PAYLOAD_TEKS_BOLEH_POTONG = ("preview_text", "error", "reason", "hook",
+                              "closing_question", "message", "description")
+
+
+def fit_broadcast_payload(payload: dict, limit=MAX_PAYLOAD_CHARS) -> dict:
+    """Beri payload versi, lalu pastikan ia muat di baris perintah am.
+
+    Urutannya dari yang paling tidak sakit: preview kandidat, teks panjang
+    lain, baru entri daftar dari ujung belakang (folders/clips/failures/
+    candidates).  Pemotongan entri diakui lewat ``payload_dipotong`` yang
+    menyebut berapa entri yang tidak ikut; berkas lengkapnya tetap di disk.
+    """
+    payload = json.loads(json.dumps(_tanpa_angka_rusak(payload or {}),
+                                    ensure_ascii=False))
+    payload.setdefault("payload_version", PAYLOAD_VERSION)
+    if _payload_bytes(payload) <= limit:
+        return payload
+    if payload.get("candidates"):
+        payload = fit_payload(payload, limit)
+        payload.setdefault("payload_version", PAYLOAD_VERSION)
+        if _payload_bytes(payload) <= limit:
+            return payload
+    for cap in (500, 200, 80):
+        def potong_teks(value):
+            if isinstance(value, dict):
+                return {k: (v[:cap] if k in _PAYLOAD_TEKS_BOLEH_POTONG
+                            and isinstance(v, str) else potong_teks(v))
+                        for k, v in value.items()}
+            if isinstance(value, list):
+                return [potong_teks(v) for v in value]
+            return value
+        payload = potong_teks(payload)
+        if _payload_bytes(payload) <= limit:
+            return payload
+    dipotong = {}
+    while _payload_bytes(payload) > limit:
+        lists = [(len(payload[k]), k) for k in
+                 ("folders", "clips", "failures", "candidates")
+                 if isinstance(payload.get(k), list) and len(payload[k]) > 1]
+        if not lists:
+            break
+        _, key = max(lists)
+        payload[key].pop()
+        dipotong[key] = dipotong.get(key, 0) + 1
+        payload["payload_dipotong"] = dipotong
     return payload
 
 
@@ -1077,13 +1215,57 @@ def _base_of(video_name: str) -> str:
     return stem[:-8] if stem.lower().endswith(".hardsub") else stem
 
 
-def _subtitle_for(folder: str, base: str, files: list[str]) -> str:
+# Nama generik dari folder kerja TermuxTube.  Nama-nama ini tidak menyebut
+# filmnya sama sekali, jadi di Downloads yang rata satu berkas nyasar bisa
+# menempelkan subtitle, judul, kanal, atau kredit film lain ke klip ini --
+# dan kredit yang salah itu ikut terbakar ke video.  Karena itu nama generik
+# hanya dipakai bila pasangan pekerjaannya TERBUKTI: foldernya memang folder
+# per video, atau video_id/video_file di dalam berkasnya cocok dengan video
+# ini.  Kalau ragu, berkasnya diabaikan dan peringatannya ikut ke layar.
+# Pilihan berkas yang eksplisit dari pengguna (--video + --subtitle) tetap
+# diterima apa adanya: itu keputusannya, bukan tebakan skrip.
+GENERIC_SUBTITLES = ("translated.id.srt", "styled.ass")
+GENERIC_NAMES = GENERIC_SUBTITLES + ("metadata.json", "title.txt", "info.json")
+
+# Folder bersama yang isinya banyak pekerjaan.  Satu video di dalamnya bukan
+# bukti apa pun, karena berkas generik di sebelahnya bisa sisa film yang
+# videonya sudah dipindah.
+_SHARED_FOLDER_NAMES = {"download", "downloads", "movies", "movie", "videos",
+                        "video", "dcim", "documents", "document", "storage",
+                        "emulated", "0", "home", "tmp", ".yt_automation_tmp",
+                        "terclipper"}
+
+_BRACKET_ID = re.compile(r"\[([A-Za-z0-9_-]{6,20})\]")
+
+
+def _id_in_brackets(name: str) -> str:
+    found = _BRACKET_ID.findall(str(name or ""))
+    return found[-1] if found else ""
+
+
+def _folder_proves_job(folder: str, video_name: str, bases) -> bool:
+    """True hanya bila folder ini memang milik satu video ini."""
+    nama_folder = os.path.basename(str(folder or "").rstrip("/"))
+    folder_id = _id_in_brackets(nama_folder)
+    video_id = _id_in_brackets(video_name)
+    if folder_id and video_id:
+        return folder_id == video_id       # [id] berbeda = folder film lain
+    if folder_id:
+        return len(bases) == 1             # folder hasil per video TermuxTube
+    return (len(bases) == 1 and bool(nama_folder)
+            and nama_folder.lower() not in _SHARED_FOLDER_NAMES)
+
+
+def _subtitle_for(folder: str, base: str, files: list[str],
+                  allow_generic: bool = False) -> str:
     lowered = {f.lower(): f for f in files}
     for candidate in (f"{base}.id.srt", "translated.id.srt", f"{base}.srt",
                       f"{base}.id.ass", "styled.ass", f"{base}.vtt", f"{base}.ass"):
+        if candidate in GENERIC_SUBTITLES and not allow_generic:
+            continue
         if candidate.lower() in lowered:
             return os.path.join(folder, lowered[candidate.lower()])
-    # "<dasar>.<bahasa>.srt" selain transkrip aslinya, lalu subtitle tunggal.
+    # "<dasar>.<bahasa>.srt" selain transkrip aslinya.
     prefixed = [f for f in files if f.lower().startswith(base.lower() + ".")
                 and f.lower().endswith(SUB_EXTS)]
     if prefixed:
@@ -1091,12 +1273,167 @@ def _subtitle_for(folder: str, base: str, files: list[str]) -> str:
     return ""
 
 
-def _metadata_for(folder: str, base: str, files: list[str]) -> str:
-    lowered = {f.lower(): f for f in files}
-    for candidate in (f"{base}.metadata.json", "metadata.json"):
-        if candidate.lower() in lowered:
-            return os.path.join(folder, lowered[candidate.lower()])
+def check_metadata(data: dict, nama: str = "metadata.json") -> tuple[dict, list[str]]:
+    """Periksa metadata keluarga Ter; yang tidak beres tidak dipakai diam-diam.
+
+    Mengembalikan (metadata yang boleh dipakai, peringatan yang terlihat).
+    Pekerjaan tidak digagalkan oleh metadata yang buruk -- klip masih bisa
+    jalan dari nama berkas -- tetapi judul dan kredit dari berkas yang
+    ditolak tidak ikut, dan sebabnya disebut.
+    """
+    if not data:
+        return {}, []
+    warnings = []
+    usable = dict(data)
+    versions = {}
+    for key in ("schema_version", "version"):
+        if key not in data:
+            continue
+        value = data[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            warnings.append(f"Kolom {key} di {nama} bukan angka bulat "
+                            f"({type(value).__name__}), jadi nomor versinya "
+                            "dari kolom itu diabaikan.")
+            continue
+        versions[key] = value
+    if len(set(versions.values())) > 1:
+        rincian = ", ".join(f"{k} {v}" for k, v in versions.items())
+        return {}, warnings + [
+            f"{nama}-nya ditolak karena dua nama versinya tidak sama "
+            f"({rincian}). TerClipper tidak berani menebak mana yang benar, "
+            "jadi judul dan kredit diambil dari nama berkasnya."]
+    version = next(iter(versions.values()), None)
+    if version is not None and version > METADATA_SCHEMA_VERSION:
+        warnings.append(
+            f"{nama}-nya versi {version}, lebih baru dari versi "
+            f"{METADATA_SCHEMA_VERSION} yang dikenal TerClipper ini. "
+            "Bidang yang dikenal tetap dipakai.")
+    status = data.get("status")
+    if status is not None and not isinstance(status, str):
+        warnings.append(f"Kolom status di {nama} bukan teks, jadi statusnya "
+                        "tidak bisa dipercaya dan diabaikan.")
+        usable.pop("status", None)
+    elif isinstance(status, str) and status.strip().lower() == "failed":
+        sebab = _clean_text(data.get("error"), 200)
+        return {}, warnings + [
+            f"{nama} ditandai gagal oleh aplikasi pembuatnya"
+            + (f": {sebab}" if sebab else ".")
+            + " Judul dan kreditnya tidak dipakai; TerClipper lanjut dari "
+              "nama berkasnya."]
+    for key in ("source_url", "original_title", "video_id", "video_file",
+                "subtitle_file", "folder_name", "producer"):
+        if key in usable and not isinstance(usable[key], str):
+            warnings.append(
+                f"Kolom {key} di {nama} bukan teks "
+                f"({type(usable[key]).__name__}), jadi kolom itu diabaikan"
+                + (". Itu tautan kredit sumbernya, jadi periksa kredit klip "
+                   "ini sebelum diunggah." if key == "source_url" else "."))
+            usable.pop(key, None)
+    return usable, warnings
+
+
+def _identity_conflict(data: dict, folder: str, video_name: str,
+                       id_key: str = "video_id") -> str:
+    """Sebab berkas ini jelas milik video lain, atau "" bila tidak terbukti."""
+    claimed = data.get(id_key)
+    if isinstance(claimed, str) and claimed.strip():
+        for sumber, found in (("nama videonya", _id_in_brackets(video_name)),
+                              ("nama foldernya",
+                               _id_in_brackets(os.path.basename(folder.rstrip("/"))))):
+            if found and found != claimed.strip():
+                return (f"{id_key} di dalamnya {claimed.strip()}, sedangkan "
+                        f"{sumber} {found}")
+    video_file = data.get("video_file")
+    if isinstance(video_file, str) and video_file.strip():
+        if _base_of(os.path.basename(video_file)).lower() != \
+                _base_of(video_name).lower():
+            return f"video_file di dalamnya {os.path.basename(video_file)}"
     return ""
+
+
+def _identity_proves(data: dict, folder: str, video_name: str,
+                     id_key: str = "video_id") -> bool:
+    claimed = data.get(id_key)
+    if isinstance(claimed, str) and claimed.strip():
+        if claimed.strip() in (_id_in_brackets(video_name),
+                               _id_in_brackets(os.path.basename(folder.rstrip("/")))):
+            return bool(claimed.strip())
+    video_file = data.get("video_file")
+    return (isinstance(video_file, str) and bool(video_file.strip())
+            and _base_of(os.path.basename(video_file)).lower()
+            == _base_of(video_name).lower())
+
+
+def _companion_files(folder: str, base: str, video_name: str,
+                     files: list[str], bases) -> dict:
+    """Metadata/info/judul yang TERBUKTI milik video ini, plus peringatannya."""
+    lowered = {f.lower(): f for f in files}
+    proves = _folder_proves_job(folder, video_name, bases)
+    warnings = []
+    metadata_path = ""
+    for candidate, specific in ((f"{base}.metadata.json", True),
+                                ("metadata.json", False)):
+        if candidate.lower() not in lowered:
+            continue
+        path = os.path.join(folder, lowered[candidate.lower()])
+        data, rusak = read_json_status(path)
+        if rusak:
+            if specific or proves:
+                metadata_path = path      # resolve_source yang menyebut sebabnya
+                break
+            warnings.append("metadata.json polos di folder bersama ini "
+                            "diabaikan: namanya tidak menyebut filmnya dan "
+                            "isinya tidak terbaca, jadi pasangannya tidak terbukti.")
+            continue
+        conflict = _identity_conflict(data, folder, video_name)
+        if conflict:
+            warnings.append(
+                f"{lowered[candidate.lower()]} diabaikan karena ia milik "
+                f"video lain ({conflict}). Kreditnya tidak ditempelkan ke "
+                "klip ini.")
+            continue
+        if not specific and not proves and \
+                not _identity_proves(data, folder, video_name):
+            warnings.append(
+                "metadata.json polos di folder bersama ini diabaikan: "
+                "namanya tidak menyebut filmnya dan video_id di dalamnya "
+                "tidak cocok dengan video ini, jadi kreditnya belum tentu "
+                "milik klip ini.")
+            continue
+        metadata_path = path
+        break
+
+    info_path = ""
+    if "info.json" in lowered:
+        path = os.path.join(folder, lowered["info.json"])
+        data, rusak = read_json_status(path)
+        conflict = _identity_conflict(data, folder, video_name, id_key="id")
+        if rusak:
+            warnings.append(f"info.json diabaikan karena {rusak}.")
+        elif conflict:
+            warnings.append(f"info.json diabaikan karena ia milik video lain "
+                            f"({conflict}). Kanal dan tautannya tidak dipakai.")
+        elif proves or _identity_proves(data, folder, video_name, id_key="id"):
+            info_path = path
+        else:
+            warnings.append("info.json di folder bersama ini diabaikan: "
+                            "id di dalamnya tidak cocok dengan video ini.")
+
+    title_text = ""
+    if "title.txt" in lowered:
+        if proves:
+            try:
+                with open(os.path.join(folder, lowered["title.txt"]),
+                          encoding="utf-8-sig", errors="replace") as f:
+                    title_text = f.read().strip()[:200]
+            except OSError:
+                pass
+        else:
+            warnings.append("title.txt di folder bersama ini diabaikan: "
+                            "judul di dalamnya belum tentu judul video ini.")
+    return {"metadata": metadata_path, "info": info_path,
+            "title_text": title_text, "warnings": warnings,
+            "folder_proves": proves}
 
 
 def scan_folder(folder: str) -> list[dict]:
@@ -1125,22 +1462,24 @@ def scan_folder(folder: str) -> list[dict]:
             by_base[base] = video
     entries = []
     for base, video in by_base.items():
-        subtitle = _subtitle_for(folder, base, files)
-        if not subtitle and len(by_base) == 1:
+        proves = _folder_proves_job(folder, video, by_base)
+        subtitle = _subtitle_for(folder, base, files, allow_generic=proves)
+        if not subtitle and proves:
+            # Subtitle tunggal bernama bebas hanya di folder per video.  Di
+            # folder bersama, satu subtitle yang tersisa bukan bukti milik
+            # satu video yang tersisa.
             subs = [f for f in files if f.lower().endswith(SUB_EXTS)
                     and f.lower() not in ("cleaned.srt",)]
             subtitle = os.path.join(folder, sorted(subs)[0]) if len(subs) == 1 else ""
         if not subtitle:
             continue
-        metadata_path = _metadata_for(folder, base, files)
-        metadata = read_json(metadata_path)
-        title = _clean_text(metadata.get("original_title"), 200)
-        if not title and os.path.isfile(os.path.join(folder, "title.txt")):
-            try:
-                title = open(os.path.join(folder, "title.txt"),
-                             encoding="utf-8", errors="replace").read().strip()[:200]
-            except OSError:
-                pass
+        companion = _companion_files(folder, base, video, files, by_base)
+        metadata_path = companion["metadata"]
+        metadata, _ = check_metadata(read_json(metadata_path))
+        info = read_json(companion["info"])
+        title = (_clean_text(metadata.get("original_title"), 200)
+                 or _clean_text(info.get("title"), 200)
+                 or companion["title_text"])
         if not title:
             title = re.sub(r"\s*\[[A-Za-z0-9_-]{6,20}\]\s*$", "", base) or base
         video_path = os.path.join(folder, video)
@@ -1150,7 +1489,10 @@ def scan_folder(folder: str) -> list[dict]:
             mtime = 0
         entries.append({"path": folder, "video": video_path, "subtitle": subtitle,
                         "title": title, "has_metadata": bool(metadata_path),
-                        "_mtime": mtime, "_metadata": metadata_path})
+                        "_mtime": mtime, "_metadata": metadata_path,
+                        "_info": companion["info"],
+                        "_title_text": companion["title_text"],
+                        "_warnings": companion["warnings"]})
     return entries
 
 
@@ -1201,7 +1543,19 @@ def resolve_source(folder: str, video: str = "", subtitle: str = "") -> dict:
             files = os.listdir(base_folder)
         except OSError:
             files = []
-        entry["_metadata"] = _metadata_for(base_folder, _base_of(os.path.basename(video)), files)
+        # Video dan subtitle pilihan pengguna diterima apa adanya, tetapi
+        # berkas pendamping di folder yang sama tetap harus terbukti milik
+        # video itu.  Memilih berkas satu-satu bukan izin menempelkan
+        # metadata.json polos film sebelahnya.
+        bases = {_base_of(f) for f in files if f.lower().endswith(VIDEO_EXTS)} \
+            or {_base_of(os.path.basename(video))}
+        companion = _companion_files(base_folder,
+                                     _base_of(os.path.basename(video)),
+                                     os.path.basename(video), files, bases)
+        entry["_metadata"] = companion["metadata"]
+        entry["_info"] = companion["info"]
+        entry["_title_text"] = companion["title_text"]
+        entry["_warnings"] = companion["warnings"]
         entry["has_metadata"] = bool(entry["_metadata"])
     elif folder and os.path.isfile(folder):
         # Aplikasi boleh meneruskan berkas videonya langsung.
@@ -1233,6 +1587,19 @@ def resolve_source(folder: str, video: str = "", subtitle: str = "") -> dict:
                     "Unduh videonya di TermuxTube, atau pilih folder yang "
                     "berisi videonya.")
             if ada_video and ada_sub:
+                generik = [f for f in ada_sub if f.lower() in GENERIC_SUBTITLES]
+                if generik:
+                    raise TcError(
+                        f"Ada video dan ada {generik[0]} di folder itu, tapi "
+                        "nama generik seperti itu tidak menyebut filmnya, dan "
+                        "folder ini bukan folder per video. TerClipper tidak "
+                        "berani menganggapnya subtitle video ini, karena "
+                        "subtitle film lain yang ikut terbakar lebih buruk "
+                        "daripada berhenti. Pindahkan video dan subtitlenya "
+                        "ke satu folder sendiri, samakan nama dasarnya "
+                        "(film.mkv dan film.id.srt), atau pilih kedua "
+                        "berkasnya satu-satu dari aplikasi -- pilihanmu "
+                        "sendiri tetap diterima apa adanya.")
                 raise TcError(
                     "Ada video dan ada subtitle di folder itu, tapi namanya "
                     "tidak berpasangan jadi TerClipper tidak berani menebak "
@@ -1267,31 +1634,44 @@ def resolve_source(folder: str, video: str = "", subtitle: str = "") -> dict:
                       "Tanpa subtitle bertimestamp, momennya tidak bisa dipilih.")
 
     base_folder = entry["path"] or os.path.dirname(entry["video"])
-    metadata, metadata_rusak = read_json_status(entry.get("_metadata"))
-    peringatan = []
+    metadata_mentah, metadata_rusak = read_json_status(entry.get("_metadata"))
+    peringatan = list(entry.get("_warnings") or [])
     if metadata_rusak:
+        metadata = {}
         peringatan.append(
             f"metadata.json-nya rusak ({metadata_rusak}), jadi TerClipper "
             "lanjut tanpa metadata: judul dan kredit diambil dari nama "
             "berkasnya. Klipnya tetap bisa dibuat.")
-    versi = metadata.get("version")
-    if isinstance(versi, int) and versi > 1:
-        peringatan.append(
-            f"metadata.json-nya versi {versi}, lebih baru dari yang "
-            "dikenal TerClipper ini. Bidang yang dikenal tetap dipakai.")
-    info = read_json(os.path.join(base_folder, "info.json"))
-    title = (entry.get("title") or _clean_text(metadata.get("original_title"), 200)
+    else:
+        # Kedua nama versi diterima, versi lebih baru diperingatkan, dan
+        # metadata gagal atau yang versinya bertabrakan ditolak dengan
+        # sebabnya.  Dulu hanya "version" yang dibaca, jadi peringatan itu
+        # tidak akan pernah muncul untuk berkas schema_version.
+        metadata, peringatan_metadata = check_metadata(metadata_mentah)
+        peringatan += peringatan_metadata
+    info = read_json(entry.get("_info")) if entry.get("_info") else {}
+    title = (_clean_text(metadata.get("original_title"), 200)
              or _clean_text(info.get("title"), 200)
+             or entry.get("_title_text") or entry.get("title")
              or re.sub(r"\s*\[[A-Za-z0-9_-]{6,20}\]\s*$", "",
                        _base_of(os.path.basename(entry["video"]))))
-    url = str(metadata.get("source_url") or info.get("webpage_url")
-              or info.get("original_url") or "").strip()
+    def _teks(*values):
+        return next((v.strip() for v in values
+                     if isinstance(v, str) and v.strip()), "")
+    url = _teks(metadata.get("source_url"), info.get("webpage_url"),
+                info.get("original_url"))
+    match = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(entry["video"]))
+    video_id = _teks(metadata.get("video_id"), info.get("id"),
+                     match.group(1) if match else "",
+                     _id_in_brackets(os.path.basename(base_folder.rstrip("/"))))
+    if not url and video_id:
+        url = f"https://www.youtube.com/watch?v={video_id}"
     if not url:
-        match = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(entry["video"]))
-        video_id = str(metadata.get("video_id") or info.get("id")
-                       or (match.group(1) if match else ""))
-        if video_id:
-            url = f"https://www.youtube.com/watch?v={video_id}"
+        peringatan.append(
+            "PERINGATAN KREDIT: tautan video aslinya tidak ditemukan, jadi "
+            "klip ini hanya akan membawa judul tanpa tautan sumber. Isi "
+            "kredit sumber sendiri di pengaturan sebelum render kalau video "
+            "ini bukan milikmu.")
     channel = _clean_text(info.get("channel") or info.get("uploader"), 120)
     credit_bits = [f"Video asli: {title}"]
     if channel:
@@ -1302,6 +1682,7 @@ def resolve_source(folder: str, video: str = "", subtitle: str = "") -> dict:
             "subtitle": entry["subtitle"], "title": title, "url": url,
             "channel": channel, "credit": " | ".join(credit_bits),
             "metadata_path": entry.get("_metadata", ""),
+            "video_id": video_id,
             "hardsub": entry["video"].lower().endswith(".hardsub.mp4"),
             "warnings": peringatan}
 
@@ -1810,6 +2191,9 @@ def cmd_selftest(args, reporter: Reporter) -> int:
         "openrouter_key": bool(api_key("openrouter")),
         "jobs_dir": jobs_root(),
         "presets": sorted(PRESETS), "profiles": sorted(PROFILES),
+        # Nama model bawaan hanya hidup di skrip ini; layar menampilkannya
+        # dari sini, bukan dari salinan di Kotlin.
+        "default_models": dict(DEFAULT_MODELS),
     }
     missing = [n for n, ok in (("ffmpeg", payload["ffmpeg"]),
                                ("ffprobe", payload["ffprobe"]),
@@ -1947,7 +2331,37 @@ def apply_edits(candidate: dict, edit: dict, duration: float, spec: dict) -> dic
     return cand
 
 
-def clip_signature(cand, spec, args, style, profile_name, credit) -> str:
+def subtitle_fingerprint(path: str) -> str:
+    """Sidik isi subtitle, bukan nama atau waktu ubahnya.
+
+    Subtitle yang diperbaiki di tempat -- nama sama, kadang ukuran dan
+    waktunya pun mirip -- harus memicu render ulang.  Berkas subtitle itu
+    kecil, jadi membaca seluruh isinya jauh lebih murah daripada render yang
+    keliru dilewati.
+    """
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                digest.update(chunk)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+def clip_signature(cand, spec, args, style, profile_name, credit, *,
+                   output_dir: str = "", subtitle_sha256: str = "",
+                   source_video: str = "") -> str:
+    """Tanda tangan checkpoint satu klip.
+
+    Folder keluaran dan sidik isi subtitle ikut di sini sejak v1.1.0.
+    Tanpa folder keluaran, klip yang jadi di Movies/TerClipper membuat
+    folder tujuan lain dianggap sudah selesai padahal kosong.  Tanpa sidik
+    subtitle, koreksi subtitle tidak pernah sampai ke klipnya.
+
+    Versi aplikasi sengaja TIDAK ikut.  Yang ikut RENDER_SIGNATURE_VERSION,
+    yang hanya naik bila cara render berubah; lihat catatan konstantanya.
+    """
     data = {"cand": {k: cand.get(k) for k in
                      ("id", "start_s", "end_s", "title", "closing_question",
                       "word_fixes", "thumbnail_s", "keywords")},
@@ -1955,7 +2369,11 @@ def clip_signature(cand, spec, args, style, profile_name, credit) -> str:
             "frame": args.frame, "style": style, "profile": profile_name,
             "watermark": args.watermark, "credit": credit,
             "music": args.music, "denoise": args.denoise,
-            "version": TC_VERSION}
+            "output_dir": os.path.abspath(os.path.expanduser(output_dir))
+            if output_dir else "",
+            "subtitle_sha256": subtitle_sha256,
+            "source_video": source_video,
+            "render_signature_version": RENDER_SIGNATURE_VERSION}
     return hashlib.sha256(json.dumps(data, sort_keys=True,
                                      ensure_ascii=False).encode()).hexdigest()[:16]
 
@@ -1988,8 +2406,18 @@ def make_thumbnail(clip_path, thumb_path, *, time_map=None, thumbnail_s=None,
 
 
 def write_clip_metadata(base_path, cand, source, spec, profile_name, media,
-                        clip_path, thumb_path, credit) -> tuple[str, str]:
-    """metadata.json per klip (kontrak TerUpload) + .txt siap salin."""
+                        clip_path, thumb_path, credit,
+                        job_id: str = "") -> tuple[str, str]:
+    """metadata.json per klip (kontrak keluarga Ter) + .txt siap salin.
+
+    Kolom lama TerClipper tidak ada yang diganti nama, diganti tipe, atau
+    dihapus.  Yang ditambahkan aditif: dua nama versi yang nilainya sama,
+    producer/video_file/subtitle_file/folder_name dari kontrak bersama, dan
+    kolom keluarga yang datanya memang diketahui (titles, source_url,
+    duration_sec, orientation, status, original_title, job_id, video_id).
+    Tanpa kolom keluarga itu, metadata klip hanya terbaca sebagian oleh
+    TerUpload dan tautan kreditnya hilang tanpa suara.
+    """
     hashtags = cand.get("hashtags") or []
     description_bits = [cand.get("hook") or cand["title"]]
     if cand.get("closing_question"):
@@ -2001,8 +2429,26 @@ def write_clip_metadata(base_path, cand, source, spec, profile_name, media,
     description_bits.append(credit_block)
     if hashtags:
         description_bits.append(" ".join(f"#{t}" for t in hashtags))
+    width, height = media["width"], media["height"]
     metadata = {
-        "schema_version": 1, "app": "TerClipper", "title": cand["title"],
+        # Dua nama versi, nilai sama: schema_version nama resmi ke depan,
+        # version nama lama yang dibaca aplikasi yang belum diperbarui.
+        "schema_version": METADATA_SCHEMA_VERSION,
+        "version": METADATA_SCHEMA_VERSION,
+        "producer": "TerClipper",
+        "app": "TerClipper", "title": cand["title"],
+        # Identitas berkas tanpa path mutlak, karena folder bisa pindah ke
+        # kartu SD.  video_file adalah klip yang dijelaskan berkas ini;
+        # subtitle_file adalah subtitle Indonesia sumbernya, yang tinggal
+        # di folder film aslinya, bukan di folder klip.
+        "video_file": os.path.basename(clip_path),
+        "folder_name": os.path.basename(os.path.dirname(os.path.abspath(clip_path))),
+        "titles": [cand["title"]],
+        "source_url": source.get("url", ""),
+        "original_title": source["title"],
+        "duration_sec": round(media["duration"], 3),
+        "orientation": "portrait" if height > width else "landscape",
+        "status": "ok", "output_kind": "clip",
         "description": "\n\n".join(b for b in description_bits if b),
         "hashtags": hashtags, "profile": profile_name, "preset": spec["name"],
         "duration_s": round(media["duration"], 3), "width": media["width"],
@@ -2020,6 +2466,15 @@ def write_clip_metadata(base_path, cand, source, spec, profile_name, media,
         "edited": bool(cand.get("edited")),
         "outside_preset_range": bool(cand.get("outside_preset")),
     }
+    # Kolom yang datanya tidak diketahui tidak dikarang; berkas tanpa kolom
+    # ini tetap sah di pembaca keluarga Ter.
+    if source.get("subtitle"):
+        metadata["subtitle_file"] = os.path.basename(source["subtitle"])
+        metadata["source"]["subtitle"] = source["subtitle"]
+    if job_id:
+        metadata["job_id"] = str(job_id)
+    if source.get("video_id"):
+        metadata["video_id"] = str(source["video_id"])
     metadata_path = base_path + ".metadata.json"
     write_json_atomic(metadata_path, metadata)
     txt_path = base_path + ".txt"
@@ -2091,6 +2546,7 @@ def cmd_render(args, reporter: Reporter) -> int:
     render_state = read_json(render_state_path) or {"schema_version": 1, "clips": {}}
     render_state.setdefault("clips", {})
     font, fonts_dir = font_choice()
+    sidik_subtitle = subtitle_fingerprint(source["subtitle"])
     lo, hi = caption_word_range(profile, style)
     credit_full = args.credit.strip() or source["credit"]
     notes_all = []
@@ -2113,13 +2569,22 @@ def cmd_render(args, reporter: Reporter) -> int:
                              clip_percent=0, overall_percent=overall(index, 100),
                              candidate_id=candidate_id)
             continue
-        signature = clip_signature(cand, spec, args, style, profile_name, credit_full)
+        signature = clip_signature(cand, spec, args, style, profile_name,
+                                   credit_full, output_dir=output_dir,
+                                   subtitle_sha256=sidik_subtitle,
+                                   source_video=source["video"])
         base_name = (f"{safe_name(source['title'], 40)} - klip {candidate_id:02d} - "
                      f"{safe_name(cand['title'], 50)}")
         base_path = os.path.join(output_dir, base_name)
         clip_path = base_path + ".mp4"
         done_entry = render_state["clips"].get(signature)
-        if done_entry and not args.force and os.path.isfile(done_entry.get("path", "")):
+        if (done_entry and not args.force
+                and os.path.isfile(done_entry.get("path", ""))
+                # Pertahanan kedua sesudah tanda tangannya: entri yang
+                # berkasnya ada di folder lain tidak pernah berarti folder
+                # tujuan ini sudah berisi klipnya.
+                and os.path.abspath(os.path.dirname(done_entry["path"]))
+                == os.path.abspath(output_dir)):
             try:
                 check = probe(done_entry["path"])
                 valid = check["duration"] > 1 and check["width"] > 0
@@ -2212,7 +2677,7 @@ def cmd_render(args, reporter: Reporter) -> int:
                              candidate_id=candidate_id)
             metadata_path, _txt = write_clip_metadata(
                 base_path, cand, source, spec, profile_name, media, clip_path,
-                thumb_path, credit_full)
+                thumb_path, credit_full, job_id=args.job_id)
             entry = {"candidate_id": candidate_id, "path": clip_path,
                      "title": cand["title"], "duration_s": round(media["duration"], 3),
                      "width": media["width"], "height": media["height"],
@@ -2243,7 +2708,9 @@ def cmd_render(args, reporter: Reporter) -> int:
     merged = {c.get("path"): c for c in existing if isinstance(c, dict)}
     for entry in clips:
         merged[entry["path"]] = entry
-    write_json_atomic(clips_json, {"schema_version": 1, "app": "TerClipper",
+    write_json_atomic(clips_json, {"schema_version": METADATA_SCHEMA_VERSION,
+                                   "version": METADATA_SCHEMA_VERSION,
+                                   "producer": "TerClipper", "app": "TerClipper",
                                    "clips": list(merged.values()),
                                    "failures": failures, "output_dir": output_dir})
     message = (f"{len(clips)} klip berhasil"

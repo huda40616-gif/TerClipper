@@ -54,7 +54,7 @@ object TermuxRunner {
 
   /** Versi paket skrip yang dibawa aplikasi ini. Deploy menulisnya ke
    *  ~/terclipper/.terclipper-scripts-version dan menolak menimpa yang lebih baru. */
-  const val SCRIPTS_VERSION = "1.0.0"
+  const val SCRIPTS_VERSION = "1.1.0"
   const val SCRIPTS_DIR = "terclipper" // relatif terhadap rumah Termux
 
   const val ALLOW_EXTERNAL_CMD =
